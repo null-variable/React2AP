@@ -11,6 +11,7 @@ import { checkPresets, presetFolder } from './presets.ts';
 import { lockName } from './project.ts';
 import { buildScreen } from './screen.ts';
 import { runTests, type TestResult } from './test.ts';
+import { validateBundle, type Validation } from './validate.ts';
 
 const screenFolder = '.react2ap/ui';
 
@@ -24,7 +25,7 @@ export interface BuildOptions {
 }
 
 export interface BuildResult extends CheckResult, Partial<Pick<TestResult, 'checks' | 'tests'>> {
-  bundles: { format: BundleFormat; file: string }[];
+  bundles: { format: BundleFormat; file: string; validation: Validation }[];
 }
 
 export async function buildPlugin(root: string, sdkVersion: string, options: BuildOptions): Promise<BuildResult> {
@@ -57,7 +58,7 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
   }
 
   mkdirSync(options.out, { recursive: true });
-  const bundles = sources.map(({ format, source }) => {
+  const copies = sources.map(({ format, source }) => {
     const file = join(options.out, fileNameOf(graph.plugin.name) + bundleFormats[format].extension);
     rmSync(file, { recursive: true, force: true });
     cpSync(source, file, { recursive: true });
@@ -77,9 +78,19 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     signBundle(file, format);
     return { format, file };
   });
+
+  const validated = await Promise.all(
+    copies.map(async (copy) => ({ ...copy, ...(await validateBundle(root, copy.file, copy.format, graph.plugin)) })),
+  );
+  const rejections = validated.flatMap((bundle) => bundle.problems);
   // Last, because the ids in it are promised to users from the first finished build on.
-  writeFileSync(join(root, lockName), serializeLock(made.lock!));
-  return { ...result, bundles };
+  if (rejections.length === 0) writeFileSync(join(root, lockName), serializeLock(made.lock!));
+  return {
+    ...result,
+    problems: rejections,
+    warnings: [...result.warnings, ...validated.flatMap((bundle) => bundle.warnings)],
+    bundles: validated.map(({ format, file, validation }) => ({ format, file, validation })),
+  };
 }
 
 function findMissing(root: string, graph: Graph): Problem[] {

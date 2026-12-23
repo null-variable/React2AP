@@ -49,8 +49,8 @@ function makeProject(files: Record<string, string>, isModule = true): string {
 }
 
 describe.each(['node', 'bun'])('on %s', (runtime) => {
-  const run = (folder: string, args = ['check', '--json'], engine = coreFolder) => {
-    const env = { ...process.env, REACT2AP_ENGINE: engine };
+  const run = (folder: string, args = ['check', '--json'], engine = coreFolder, tools = '') => {
+    const env = { ...process.env, REACT2AP_ENGINE: engine, PATH: `${tools}:${process.env['PATH']}` };
     const { status, stdout, stderr } = spawnSync(runtime, [command, ...args], { cwd: folder, env, encoding: 'utf8' });
     return { status, stdout, stderr };
   };
@@ -545,8 +545,18 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     const folder = makeProject({ 'plugin.config.ts': declaration });
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
+    // Stand-ins for the validators, so that the test does not depend on what is installed.
+    const tools = makeProject({});
+    const setTool = (name: string, output: string, code = 0) =>
+      writeFileSync(join(tools, name), `#!/bin/sh\ncat <<'EOF'\n${output}\nEOF\nexit ${code}\n`, { mode: 0o755 });
+    const setClapResult = (code: string, id = 'com.vendor.test') => {
+      const test = { 'plugin-instance': { test: 'some-test', plugin_id: id } };
+      setTool('clap-validator', JSON.stringify({ results: [{ test, status: { code, details: null } }] }));
+    };
+    setClapResult('success');
+    setTool('pluginval', 'SUCCESS');
     const build = (...args: string[]) => {
-      const { status, stdout } = run(folder, ['build', '--json', ...args], engine);
+      const { status, stdout } = run(folder, ['build', '--json', ...args], engine, tools);
       return { status, ...JSON.parse(stdout) };
     };
 
@@ -557,8 +567,27 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     expect(existsSync(join(folder, 'dist'))).toBe(false);
     expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(false);
 
+    // Neither does a bundle that a validator rejects count as finished.
+    setTool('pluginval', 'Starting\n!!! Test 1 failed: No sound\nFAILURE', 1);
+    const rejected = build('--skip-tests', '--format', 'vst3');
+    expect(rejected).toMatchObject({ status: 1, bundles: [{ validation: { status: 'failed' } }] });
+    expect(rejected.problems).toMatchObject([{ code: 'E_VALIDATOR', path: 'vst3' }]);
+    expect(rejected.problems[0].message).toContain('No sound');
+    expect(readFileSync(join(folder, '.react2ap/validate/vst3.txt'), 'utf8')).toContain('Starting');
+    expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(false);
+    setTool('pluginval', 'SUCCESS');
+
+    // clap-validator ends without an error when there is no plugin to test.
+    for (const [code, id] of [['failed'], ['crashed'], ['success', 'com.vendor.other']] as [string, string?][]) {
+      setClapResult(code, id);
+      expect(build('--skip-tests', '--format', 'clap').problems).toMatchObject([{ code: 'E_VALIDATOR', path: 'clap' }]);
+    }
+    setClapResult('success');
+
     const made = build('--skip-tests');
-    expect(made).toMatchObject({ status: 0, ok: true, problems: [] });
+    expect(made).toMatchObject({ status: 0, ok: true, problems: [], warnings: [] });
+    const statuses = made.bundles.map(({ validation }: { validation: { status: string } }) => validation.status);
+    expect(statuses).toEqual(['passed', 'passed', 'passed', 'skipped']);
     expect(made.bundles.map(({ format }: { format: string }) => format)).toEqual(['clap', 'vst3', 'au', 'auv3']);
     expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(true);
     const graph = readFileSync(join(folder, '.react2ap/graph.json'), 'utf8');
@@ -589,7 +618,7 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     const damaged = build('--skip-tests');
     expect(damaged.status).toBe(1);
     expect(damaged.problems).toMatchObject([{ code: 'E_PRESET', file: 'resources/presets/Bad.r2preset' }]);
-  }, 60_000);
+  }, 180_000);
 
   test('text output and exit codes', () => {
     const folder = makeProject({ 'plugin.config.ts': config(`gain({ db: 100 })`) });

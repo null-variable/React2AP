@@ -29,7 +29,8 @@ commands:
   dev              open the screen while it is being made, and follow the changes of its files
     --mock         in a browser, with made-up data in place of the engine. Required for now
     --port <n>     the port of the server, by default the first free one from 5173 on
-  build            test the plugin and make the bundles that hosts load
+  build            test the plugin, make the bundles that hosts load and check them with clap-validator,
+                   pluginval and auval, as far as these are installed
     --format <list>  which ones, such as clap,vst3. All of ${Object.keys(bundleFormats).join(', ')} by default
     --skip-tests   do not test it first
     --out <dir>    the folder for the bundles, dist by default
@@ -84,7 +85,11 @@ function summarizeTests({ checks, tests }: TestResult): string {
 }
 
 function summarizeBuild({ bundles }: BuildResult): string {
-  return bundles.map(({ file }) => `Made ${file}`).join('\n');
+  return bundles
+    .map(({ file, validation: { status, reason } }) =>
+      status === 'passed' ? `Made and checked ${file}` : `Made ${file}, not checked: ${reason}`,
+    )
+    .join('\n');
 }
 
 async function run(args: string[]): Promise<number> {
