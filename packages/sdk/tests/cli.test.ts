@@ -5,7 +5,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coreFolder } from '../scripts/contracts.ts';
+import { coreFolder, readContract } from '../scripts/contracts.ts';
+import type { Catalog } from '../src/cli/graph/catalog.ts';
+import { compile as compileGraph } from '../src/cli/graph/compile.ts';
+import { serializeLock } from '../src/cli/graph/lock.ts';
+import { chain, gain } from '../src/dsp/index.ts';
+import { parameter } from '../src/parameters/index.ts';
 
 const sdkFolder = fileURLToPath(new URL('..', import.meta.url));
 const command = join(sdkFolder, 'dist/cli/main.js');
@@ -168,6 +173,62 @@ export const resource: ResourceId = 'anything' as string;
     expect(readFileSync(join(folder, '.react2ap/types.d.ts'), 'utf8')).toBe(text);
   });
 
+  test('upgrade-blocks moves only the versions that the lock file keeps', () => {
+    const catalog = readContract('blocks.json') as Catalog;
+    const { lock } = compileGraph(
+      {
+        id: 'com.vendor.test',
+        name: 'Test',
+        vendor: 'Vendor',
+        vendorCode: 'Vndr',
+        version: '1.0.0',
+        kind: 'effect',
+        parameters: { level: parameter({ min: -24, max: 12, defaultValue: 0, unit: 'dB' }) },
+        processor: chain(gain({ id: 'a' }), gain({ id: 'pinned' }), gain({ id: 'gone' })),
+      },
+      catalog,
+      '0.1.0',
+    );
+    const before = serializeLock(lock);
+    catalog.blocks['gain']!.versions = [1, 2];
+    const engine = makeProject({});
+    mkdirSync(join(engine, 'contracts'));
+    writeFileSync(join(engine, 'contracts/blocks.json'), JSON.stringify(catalog));
+
+    const processor = `chain(gain({ id: 'a' }), gain({ id: 'pinned', version: 1 }), gain({ id: 'added' }))`;
+    const folder = makeProject({ 'plugin.config.ts': config(processor), 'react2ap.lock.json': before });
+    const readLock = () => readFileSync(join(folder, 'react2ap.lock.json'), 'utf8');
+    const upgrade = (...args: string[]) => run(folder, ['upgrade-blocks', ...args], engine);
+    const changes = [{ id: 'a', type: 'gain', from: 1, to: 2 }];
+
+    const dry = upgrade('--dry-run');
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toBe('a (gain): 1 -> 2\nNothing was written\n');
+    expect(readLock()).toBe(before);
+
+    const done = upgrade('--json');
+    expect(done.status).toBe(0);
+    expect(JSON.parse(done.stdout)).toEqual({ ok: true, problems: [], warnings: [], changes, locked: true });
+    expect(readLock()).toBe(serializeLock({ ...lock, blocks: { ...lock.blocks, a: 2 } }));
+    expect(upgrade().stdout).toBe('All blocks have their newest version\n');
+
+    // Nothing is written when the plugin has problems.
+    writeFileSync(join(folder, 'react2ap.lock.json'), before);
+    writeFileSync(join(folder, 'plugin.config.ts'), config(`gain({ id: 'a', db: 100 })`));
+    const broken = upgrade();
+    expect(broken.status).toBe(1);
+    expect(broken.stderr).toContain('plugin.config.ts:13: E_RANGE');
+    expect(readLock()).toBe(before);
+  });
+
+  test('upgrade-blocks has nothing to do before the first build', () => {
+    const folder = makeProject({ 'plugin.config.ts': config(`gain({ id: 'a' })`) });
+    const { status, stdout } = run(folder, ['upgrade-blocks']);
+    expect(status).toBe(0);
+    expect(stdout).toContain('There is no react2ap.lock.json yet');
+    expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(false);
+  });
+
   test('text output and exit codes', () => {
     const folder = makeProject({ 'plugin.config.ts': config(`gain({ db: 100 })`) });
     const { status, stderr } = run(folder, ['check']);
@@ -176,6 +237,7 @@ export const resource: ResourceId = 'anything' as string;
     expect(stderr).toContain('plugin.config.ts:13: E_RANGE graph.nodes[1].settings.db.const: ');
     expect(run(folder, ['nothing']).status).toBe(2);
     expect(run(folder, ['check', '--wrong']).status).toBe(2);
+    expect(run(folder, ['check', '--dry-run']).status).toBe(2);
     expect(run(folder, ['--help']).status).toBe(0);
     expect(run(folder, ['check'], join(folder, 'no-engine')).status).toBe(3);
   });
