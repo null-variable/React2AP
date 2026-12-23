@@ -1,4 +1,5 @@
 import type { Node } from './node.ts';
+import { markOrigin } from './origin.ts';
 
 export type Unit = 'Hz' | 'dB' | 'ms' | 's' | '%' | 'semitones' | 'cents' | 'ratio' | 'samples' | 'bpm';
 
@@ -105,5 +106,5 @@ export interface PluginDeclaration<P extends ParameterMap = ParameterMap> {
 
 /** Returns the declaration unchanged. It exists for type inference. */
 export function definePlugin<const P extends ParameterMap>(declaration: PluginDeclaration<P>): PluginDeclaration<P> {
-  return declaration;
+  return markOrigin(declaration);
 }

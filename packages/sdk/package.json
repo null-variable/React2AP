@@ -10,9 +10,11 @@
   },
   "type": "module",
   "sideEffects": false,
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "exports": {
     ".": {
@@ -30,5 +32,11 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
+  },
+  "bin": {
+    "react2ap": "dist/cli/main.js"
+  },
+  "dependencies": {
+    "vite": "^8.4.5"
   }
 }

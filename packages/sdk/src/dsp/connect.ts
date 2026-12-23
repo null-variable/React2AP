@@ -1,4 +1,5 @@
 import type { Node, SettingInput } from '../core/index.ts';
+import { markOrigin } from '../core/origin.ts';
 import type { Setting } from './setting.ts';
 
 /** Connects nodes one after another. An empty chain passes its input on. */
@@ -20,7 +21,7 @@ export interface MixOptions {
 
 /** Blends the input with the output of `wet`. */
 export function mix(wet: Node, { id, ...settings }: MixOptions = {}): Node {
-  return { kind: 'branches', type: 'mix', id, settings: { ...settings }, branches: [wet] };
+  return markOrigin({ kind: 'branches', type: 'mix', id, settings: { ...settings }, branches: [wet] });
 }
 
 export interface SplitOptions {
@@ -37,12 +38,12 @@ export function split({ id, frequencies, ...rest }: SplitOptions, ...bands: Node
   frequencies.forEach((frequency, index) => {
     settings[`split${index + 1}`] = frequency;
   });
-  return { kind: 'branches', type: 'crossover', id, settings: { ...settings, ...rest }, branches: bands };
+  return markOrigin({ kind: 'branches', type: 'crossover', id, settings: { ...settings, ...rest }, branches: bands });
 }
 
 /** Runs only the branch that `index` picks: a number from 0, or a parameter. */
 export function select(index: Setting<number>, ...branches: Node[]): Node {
-  return { kind: 'branches', type: 'select', settings: { inputs: branches.length, index }, branches };
+  return markOrigin({ kind: 'branches', type: 'select', settings: { inputs: branches.length, index }, branches });
 }
 
 export interface FeedbackOptions {
@@ -55,7 +56,7 @@ export interface FeedbackOptions {
 
 /** Feeds the output of `loop` back into its input. The loop needs a delay of at least 32 samples. */
 export function feedback(loop: Node, { id, ...settings }: FeedbackOptions = {}): Node {
-  return { kind: 'nested', type: 'feedback', id, settings: { ...settings }, inner: loop };
+  return markOrigin({ kind: 'nested', type: 'feedback', id, settings: { ...settings }, inner: loop });
 }
 
 export interface OversampleOptions {
@@ -69,7 +70,7 @@ export function oversample(
   inner: Node,
   { id, ...settings }: OversampleOptions = {},
 ): Node {
-  return { kind: 'nested', type: 'oversample', id, settings: { factor, ...settings }, inner };
+  return markOrigin({ kind: 'nested', type: 'oversample', id, settings: { factor, ...settings }, inner });
 }
 
 /** The signal of the input bus with the id `sidechain`. */

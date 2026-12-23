@@ -1,4 +1,5 @@
 import type { Node, SettingInput } from '../core/index.ts';
+import { markOrigin } from '../core/origin.ts';
 import type { Setting } from './setting.ts';
 
 export interface CommonOptions {
@@ -29,5 +30,14 @@ export function block(type: string, options: NodeOptions): Node {
         settings[`band${index + 1}${name.charAt(0).toUpperCase()}${name.slice(1)}`] = value;
     });
   }
-  return { kind: 'block', type, id, bypass, version, stream: stream ?? gainReduction, sidechain, settings };
+  return markOrigin({
+    kind: 'block',
+    type,
+    id,
+    bypass,
+    version,
+    stream: stream ?? gainReduction,
+    sidechain,
+    settings,
+  });
 }

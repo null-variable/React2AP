@@ -34,6 +34,8 @@ export interface CompileResult {
   /** The graph must not be used when there are any. */
   problems: Problem[];
   warnings: string[];
+  /** The part of the declaration that a place in the graph, such as `graph.nodes[2]`, was made from. */
+  sources: Map<string, object>;
 }
 
 type FlatNode = BlockNode | BranchNode | NestedNode;
@@ -61,6 +63,7 @@ class Compiler {
   private readonly numberedIds = new Set<string>();
   /** Nodes that send data to the screen, or whose subgraph does. */
   private readonly observed = new Set<string>();
+  private readonly declared = new Map<GraphNode, FlatNode>();
   private readonly declaration: PluginDeclaration;
   private readonly catalog: Catalog;
   private readonly lock: Lock | undefined;
@@ -133,7 +136,33 @@ class Compiler {
       },
       problems: [...this.problems, ...checkGraph(graph, this.catalog)],
       warnings: this.warnings,
+      sources: this.findSources(graph),
     };
+  }
+
+  private findSources(graph: Graph): Map<string, object> {
+    const sources = new Map<string, object>();
+    const byId = new Map<string, FlatNode>();
+    const add = (path: string, source: object | undefined) => source && sources.set(path, source);
+    const scopes = [{ path: 'graph', scope: graph.graph as Scope }];
+    graph.subgraphs.forEach((scope, index) => scopes.push({ path: `subgraphs[${index}]`, scope }));
+
+    for (const { path, scope } of scopes)
+      scope.nodes.forEach((node, index) => {
+        const source = this.declared.get(node);
+        if (source) byId.set(node.id, source);
+        add(`${path}.nodes[${index}]`, source);
+      });
+    for (const { path, scope } of scopes)
+      scope.edges.forEach(({ from, to }, index) =>
+        add(`${path}.edges[${index}]`, byId.get(splitEnd(to)[0]) ?? byId.get(splitEnd(from)[0])),
+      );
+    graph.subgraphs.forEach(({ id }, index) => add(`subgraphs[${index}]`, byId.get(id)));
+    graph.streams.forEach(({ node }, index) => add(`streams[${index}]`, byId.get(node)));
+    graph.parameters.forEach(({ id }, index) =>
+      add(`parameters[${index}]`, lookUp(this.declaration.parameters, id)),
+    );
+    return sources;
   }
 
   // Hosts find a plugin by these, so the ones of the first build stay.
@@ -333,12 +362,14 @@ class Compiler {
     return [`${id}:out`];
   }
 
-  private addNode({ type }: FlatNode, id: string, scope: Scope, inputs: SettingInputs): GraphNode {
+  private addNode(source: FlatNode, id: string, scope: Scope, inputs: SettingInputs): GraphNode {
+    const { type } = source;
     const settings: Record<string, SettingValue> = {};
     for (const [name, input] of Object.entries(inputs))
       if (input !== undefined) settings[name] = makeSetting(input, this.findSetting(type, name));
     const node: GraphNode = { id, type, version: this.pickVersion(id, type), bypass: null, settings };
     scope.nodes.push(node);
+    this.declared.set(node, source);
     return node;
   }
 
