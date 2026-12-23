@@ -57,6 +57,7 @@
     "react2ap": "dist/cli/main.js"
   },
   "dependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
     "vite": "^8.4.5"
   },
   "peerDependencies": {

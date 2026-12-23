@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { SourceMap } from 'node:module';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
-import { loadConfigFromFile } from 'vite';
+import { loadConfigFromFile, normalizePath } from 'vite';
 import type { PluginDeclaration } from '../core/index.ts';
 import { originHook } from '../core/origin.ts';
 
@@ -19,6 +19,8 @@ export interface LoadedConfig {
   declaration: PluginDeclaration;
   /** The lines that made the declaration, its parameters and its nodes. */
   origins: WeakMap<object, Origin>;
+  /** The project's files that the declaration is made from, as absolute paths with forward slashes. */
+  files: string[];
 }
 
 /** The config or a test is missing, cannot be run, or exports something else. */
@@ -42,19 +44,21 @@ export async function loadConfig(root: string): Promise<LoadedConfig> {
     if (origin) origins.set(part, origin);
   };
   try {
-    return { declaration: checkShape(await runFile(root, configName)), origins };
+    const { exported, files } = await runFile(root, configName);
+    return { declaration: checkShape(exported), origins, files };
   } finally {
     delete globals[originHook];
   }
 }
 
-/** Runs a TypeScript file of a project the way Vite runs its config, and returns the object it exports. */
-export async function runFile(root: string, name: string): Promise<object> {
+/** Runs a TypeScript file of a project the way Vite runs its config. Gives the object it exports and the files it is made from. */
+export async function runFile(root: string, name: string): Promise<{ exported: object; files: string[] }> {
   // Makes Node write the lines of the TypeScript files into stack traces.
   process.setSourceMapsEnabled?.(true);
   try {
     const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, join(root, name), root, 'silent');
-    return loaded?.config ?? {};
+    const files = [join(root, name), ...(loaded?.dependencies ?? [])].map((file) => normalizePath(resolve(file)));
+    return { exported: loaded?.config ?? {}, files: [...new Set(files)] };
   } catch (error) {
     const message = stripVTControlCharacters(error instanceof Error ? error.message : String(error));
     throw new ConfigError(message, (error instanceof Error && findOrigin(error.stack, root)) || { file: name });

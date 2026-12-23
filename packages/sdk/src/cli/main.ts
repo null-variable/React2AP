@@ -4,6 +4,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { check, graphName, typesName, type CheckResult } from './check.ts';
+import { startMockDev } from './dev.ts';
 import { describeInfo, readInfo } from './info.ts';
 import { lockName, type LocatedProblem } from './project.ts';
 import { runTests, type TestResult } from './test.ts';
@@ -11,6 +12,7 @@ import { upgradeBlocks, type UpgradeResult } from './upgrade.ts';
 
 /** The options of each command, besides those that all of them have. */
 const commands = new Map<string, string[]>([
+  ['dev', ['mock', 'port']],
   ['check', []],
   ['test', ['update', 'filter', 'jobs']],
   ['upgrade-blocks', ['dry-run']],
@@ -20,6 +22,9 @@ const commands = new Map<string, string[]>([
 const usage = `usage: react2ap <command> [options]
 
 commands:
+  dev              open the screen while it is being made, and follow the changes of its files
+    --mock         in a browser, with made-up data in place of the engine. Required for now
+    --port <n>     the port of the server, by default the first free one from 5173 on
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
   test             check the plugin's sound, latency, tail, state and bypass, and compare
                    tests/**/*.audio.ts with their reference files
@@ -81,6 +86,8 @@ async function run(args: string[]): Promise<number> {
       args,
       allowPositionals: true,
       options: {
+        mock: { type: 'boolean' },
+        port: { type: 'string' },
         'dry-run': { type: 'boolean' },
         update: { type: 'boolean' },
         filter: { type: 'string' },
@@ -102,7 +109,10 @@ async function run(args: string[]): Promise<number> {
   if (!allowed) return failUsage(command === '' ? '' : `Unknown command: ${command}`);
   const wrong = Object.keys(values).find((name) => ![...allowed, 'json', 'help'].includes(name));
   if (wrong) return failUsage(`${command} has no option --${wrong}`);
-  const { 'dry-run': dryRun = false, update = false, filter, jobs } = values;
+  const { 'dry-run': dryRun = false, update = false, filter, jobs, mock = false, port } = values;
+  if (command === 'dev' && !mock) return failUsage('dev only runs with --mock, as there is no development host yet');
+  if (port !== undefined && !(/^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535))
+    return failUsage('--port has to be a number from 1 to 65535');
   if (jobs !== undefined && !/^[1-9]\d{0,3}$/.test(jobs)) return failUsage('--jobs has to be a number from 1 to 9999');
 
   try {
@@ -113,6 +123,14 @@ async function run(args: string[]): Promise<number> {
       return 0;
     }
     const root = realpathSync(process.cwd());
+    if (command === 'dev') {
+      const result = await startMockDev(root, version, {
+        port: port === undefined ? undefined : Number(port),
+        quiet: values.json,
+        onCheck: (next) => report(next, values.json, () => `Wrote ${graphName} and ${typesName}`),
+      });
+      return report(result, values.json, ({ url }) => `The screen is at ${url}`);
+    }
     if (command === 'check')
       return report(
         await check(root, version),

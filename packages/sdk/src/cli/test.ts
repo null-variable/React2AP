@@ -95,7 +95,7 @@ async function loadTests(root: string): Promise<{ loaded: LoadedTest[]; problems
   for (const path of paths) {
     const file = `${testFolder}/${path}`;
     try {
-      const test = (await runFile(root, file)) as AudioTest;
+      const test = (await runFile(root, file)).exported as AudioTest;
       const id = path.slice(0, -suffix.length);
       loaded.push({ id, name: test.name ?? id, file, test });
     } catch (error) {

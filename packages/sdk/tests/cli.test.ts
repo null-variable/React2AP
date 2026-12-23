@@ -1,6 +1,6 @@
 // Runs the built command in projects of its own, on both runtimes.
 import { afterAll, describe, expect, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -464,6 +464,59 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
       expect(missing.warnings).toHaveLength(1);
     });
   });
+
+  test('dev --mock serves the screen and follows the declaration', async () => {
+    const processor = `gain({ id: 'out', db: 'level' })`;
+    const folder = makeProject({ 'plugin.config.ts': config(processor) });
+    mkdirSync(join(folder, 'src'));
+    writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
+    const env = { ...process.env, REACT2AP_ENGINE: coreFolder };
+    const server = spawn(runtime, [command, 'dev', '--mock', '--json'], { cwd: folder, env, stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      let output = '';
+      server.stdout.setEncoding('utf8').on('data', (text: string) => (output += text));
+      const nextResult = async () => {
+        for (const end = performance.now() + 10_000; !output.includes('\n'); await Bun.sleep(10))
+          if (performance.now() > end) throw new Error('The server says nothing');
+        const line = output.slice(0, output.indexOf('\n'));
+        output = output.slice(line.length + 1);
+        return JSON.parse(line);
+      };
+      const { ok, url } = await nextResult();
+      expect(ok).toBe(true);
+
+      const html = await (await fetch(url, { headers: { accept: 'text/html' } })).text();
+      const scripts = [...html.matchAll(/src="([^"]+)"/g)].map((match) => match[1]!);
+      expect(scripts[0]).toContain('react2ap:mock');
+      expect(scripts.at(-1)).toBe('/src/main.tsx');
+      const mock = async () => (await fetch(new URL(scripts[0]!, url))).text();
+      expect(await mock()).toContain('createMockBridge');
+
+      const change = (max: number) => {
+        writeFileSync(join(folder, 'plugin.config.ts'), config(processor, max));
+        return nextResult();
+      };
+      const before = await mock();
+      expect(await change(6)).toMatchObject({ ok: true });
+      const after = await mock();
+      expect(after).not.toBe(before);
+      expect(await change(-30)).toMatchObject({ ok: false, problems: [{ code: 'E_RANGE', file: 'plugin.config.ts' }] });
+      expect(await mock()).toBe(after);
+
+      const taken = run(folder, ['dev', '--mock', '--json', '--port', new URL(url).port]);
+      expect(taken.status).toBe(1);
+      // The declaration has to be sound to get as far as the port.
+      expect(JSON.parse(taken.stdout).problems).toMatchObject([{ code: 'E_RANGE' }]);
+      expect(await change(6)).toMatchObject({ ok: true });
+      const again = run(folder, ['dev', '--mock', '--json', '--port', new URL(url).port]);
+      expect(again.status).toBe(1);
+      expect(JSON.parse(again.stdout).problems).toMatchObject([{ code: 'E_PORT' }]);
+    } finally {
+      server.kill();
+    }
+    expect(run(folder, ['dev']).status).toBe(2);
+    expect(run(folder, ['dev', '--mock', '--port', '70000']).status).toBe(2);
+  }, 30_000);
 
   test('text output and exit codes', () => {
     const folder = makeProject({ 'plugin.config.ts': config(`gain({ db: 100 })`) });
