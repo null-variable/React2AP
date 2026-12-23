@@ -3,6 +3,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { check, graphName, typesName, type CheckResult } from './check.ts';
+import { describeInfo, readInfo } from './info.ts';
 import { lockName, type LocatedProblem } from './project.ts';
 import { upgradeBlocks, type UpgradeResult } from './upgrade.ts';
 
@@ -12,6 +13,7 @@ commands:
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
   upgrade-blocks   move the block versions in ${lockName} to the newest ones
     --dry-run      only show what would change
+  info             print the versions of the SDK and the installed engine
 
 options:
   --json           print the result as JSON
@@ -69,13 +71,18 @@ async function run(args: string[]): Promise<number> {
     return 0;
   }
   const command = positionals.join(' ');
-  if (command !== 'check' && command !== 'upgrade-blocks')
+  if (command !== 'check' && command !== 'upgrade-blocks' && command !== 'info')
     return failUsage(command === '' ? '' : `Unknown command: ${command}`);
   const dryRun = values['dry-run'];
   if (dryRun && command !== 'upgrade-blocks') return failUsage(`${command} has no option --dry-run`);
 
   try {
     const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    if (command === 'info') {
+      const info = readInfo(version);
+      console.log(values.json ? JSON.stringify({ ok: true, ...info }) : describeInfo(info));
+      return 0;
+    }
     const root = realpathSync(process.cwd());
     if (command === 'check')
       return report(

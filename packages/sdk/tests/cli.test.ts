@@ -229,6 +229,31 @@ export const resource: ResourceId = 'anything' as string;
     expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(false);
   });
 
+  test('info shows the versions of the installed engine, outside a project too', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'react2ap-'));
+    const engine = mkdtempSync(join(tmpdir(), 'react2ap-'));
+    folders.push(folder, engine);
+    const { version: sdk } = JSON.parse(readFileSync(join(sdkFolder, 'package.json'), 'utf8'));
+    const info = (args: string[], from = engine) => run(folder, ['info', ...args], from);
+
+    const missing = info(['--json']);
+    expect(missing.status).toBe(0);
+    expect(JSON.parse(missing.stdout)).toMatchObject({ ok: true, sdk, engine: null });
+    expect(JSON.parse(missing.stdout).problem).toContain(engine);
+    expect(info([]).stdout).toContain('missing: ');
+
+    // Not the versions of the real engine, which a copy in the SDK could have too.
+    const versions = { engine: '7.8.9', protocol: '1.5', graph: '1.6' };
+    mkdirSync(join(engine, 'contracts'));
+    writeFileSync(join(engine, 'contracts/versions.json'), JSON.stringify(versions));
+    const found = { source: 'REACT2AP_ENGINE', folder: engine, versions };
+    expect(JSON.parse(info(['--json']).stdout)).toEqual({ ok: true, sdk, engine: found, problem: null });
+    const { stdout } = info([]);
+    for (const text of [sdk, '7.8.9', '1.5', '1.6', engine]) expect(stdout).toContain(text);
+
+    expect(JSON.parse(info(['--json'], coreFolder).stdout).engine.versions).toEqual(readContract('versions.json'));
+  });
+
   test('text output and exit codes', () => {
     const folder = makeProject({ 'plugin.config.ts': config(`gain({ db: 100 })`) });
     const { status, stderr } = run(folder, ['check']);

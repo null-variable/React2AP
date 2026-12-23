@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { Catalog } from './graph/catalog.ts';
 
 const packages: Partial<Record<NodeJS.Platform, string>> = {
@@ -8,19 +8,34 @@ const packages: Partial<Record<NodeJS.Platform, string>> = {
   win32: '@react2ap/engine-win32-x64',
 };
 
-/** The folder of the engine for this system. REACT2AP_ENGINE points to another one, such as a checkout. */
-export function findEngine(): string {
+export interface Engine {
+  /** The package it comes from, or REACT2AP_ENGINE. */
+  source: string;
+  folder: string;
+}
+
+/** contracts/versions.json of an engine. */
+export interface EngineVersions {
+  engine: string;
+  protocol: string;
+  graph: string;
+}
+
+/** The engine for this system. REACT2AP_ENGINE points to the folder of another one, such as a checkout. */
+export function findEngine(): Engine {
   const chosen = process.env['REACT2AP_ENGINE'];
-  if (chosen) return chosen;
+  if (chosen) return { source: 'REACT2AP_ENGINE', folder: resolve(chosen) };
   const name = packages[process.platform];
   if (!name) throw new Error(`There is no engine for ${process.platform}. Set REACT2AP_ENGINE to the folder of one`);
   try {
-    return dirname(createRequire(import.meta.url).resolve(`${name}/package.json`));
+    return { source: name, folder: dirname(createRequire(import.meta.url).resolve(`${name}/package.json`)) };
   } catch {
     throw new Error(`${name} is not installed. Install the optional dependencies of @react2ap/sdk`);
   }
 }
 
-export function readCatalog(engine: string): Catalog {
-  return JSON.parse(readFileSync(join(engine, 'contracts', 'blocks.json'), 'utf8')) as Catalog;
-}
+const readContract = ({ folder }: Engine, name: string): unknown =>
+  JSON.parse(readFileSync(join(folder, 'contracts', name), 'utf8'));
+
+export const readCatalog = (engine: Engine) => readContract(engine, 'blocks.json') as Catalog;
+export const readVersions = (engine: Engine) => readContract(engine, 'versions.json') as EngineVersions;
