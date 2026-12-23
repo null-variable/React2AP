@@ -1,3 +1,5 @@
+import { fixed } from './fixed.ts';
+
 export const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
 
 export const dbToGain = (db: number): number => 10 ** (db / 20);
@@ -107,13 +109,6 @@ export const binToHz = (index: number, fftSize: number, sampleRate: number): num
 
 /** With a fraction between two bins. */
 export const hzToBin = (hz: number, fftSize: number, sampleRate: number): number => (hz * fftSize) / sampleRate;
-
-/** Halves go away from zero, as in the engine. Never "-0.0". */
-function fixed(value: number, decimals: number): string {
-  const unit = 10 ** decimals;
-  const rounded = (Math.sign(value) * Math.round(Math.abs(value) * unit)) / unit;
-  return (rounded === 0 ? 0 : rounded).toFixed(decimals);
-}
 
 // The same texts as the engine makes for parameters with these units.
 

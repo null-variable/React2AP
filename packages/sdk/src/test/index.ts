@@ -2,6 +2,7 @@ import type { MidiEvent } from '../core/midi.ts';
 import type { ParamId, ParamValue, ResourceId } from '../core/register.ts';
 
 export type { MidiEvent };
+export { createMockBridge, type MockBridge, type MockBridgeOptions } from './mock/index.ts';
 
 export interface TestSignal {
   signal: 'sine' | 'noise' | 'impulse' | 'silence';
