@@ -35,6 +35,22 @@ export function readWav(bytes: Buffer): Sound | undefined {
   return undefined;
 }
 
+/** The sounds have the same shape. A sample that is not a number counts as an infinite difference. */
+export function compare(sound: Sound, expected: Sound) {
+  let largest = 0;
+  let frame = 0;
+  let channel = 0;
+  const channels = sound.channels.map((samples, c) =>
+    samples.map((sample, i) => {
+      const difference = sample - expected.channels[c]![i]!;
+      const size = Number.isNaN(difference) ? Infinity : Math.abs(difference);
+      if (size > largest) [largest, frame, channel] = [size, i, c];
+      return difference;
+    }),
+  );
+  return { largest, frame, channel, channels };
+}
+
 export function writeWav({ sampleRate, channels }: Sound): Buffer {
   const frameSize = channels.length * 4;
   const size = (channels[0]?.length ?? 0) * frameSize;

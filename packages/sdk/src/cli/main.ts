@@ -21,9 +21,10 @@ const usage = `usage: react2ap <command> [options]
 
 commands:
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
-  test             render tests/**/*.audio.ts and compare them with their reference files
+  test             check the plugin's sound, latency, tail, state and bypass, and compare
+                   tests/**/*.audio.ts with their reference files
     --update       write the reference files again
-    --filter <text>  only run the tests with this text in their name or file
+    --filter <text>  only run the tests with this text in their name or file, without the checks
     --jobs <n>     how many tests to run at once, one for each processor core by default
   upgrade-blocks   move the block versions in ${lockName} to the newest ones
     --dry-run      only show what would change
@@ -60,10 +61,13 @@ function summarizeUpgrade({ changes, locked }: UpgradeResult, dryRun: boolean): 
   return [...lines, dryRun ? 'Nothing was written' : `Wrote ${lockName}`].join('\n');
 }
 
-function summarizeTests({ tests }: TestResult): string {
-  if (tests.length === 0) return 'There are no tests';
-  const lines = tests.map(({ name, status }) => (status === 'written' ? `${name}: wrote the reference file` : `${name}: passed`));
-  return [...lines, `${tests.length} done, 0 failed`].join('\n');
+function summarizeTests({ checks, tests }: TestResult): string {
+  const lines = [
+    ...checks.map(({ name, status, reason }) => `${name}: ${status}${reason ? ` (${reason})` : ''}`),
+    ...tests.map(({ name, status }) => `${name}: ${status === 'written' ? 'wrote the reference file' : status}`),
+  ];
+  const skipped = checks.filter(({ status }) => status === 'skipped').length;
+  return [...lines, `${lines.length - skipped} passed, ${skipped} skipped`].join('\n');
 }
 
 async function run(args: string[]): Promise<number> {

@@ -285,7 +285,7 @@ export const resource: ResourceId = 'anything' as string;
         { name: 'a', file: 'tests/a.audio.ts', status },
         { name: 'Second', file: 'tests/deep/b.audio.ts', status },
       ];
-      expect(runTests(folder)).toEqual({ status: 0, ok: true, problems: [], warnings: [], tests: statuses('written') });
+      expect(runTests(folder)).toMatchObject({ status: 0, ok: true, problems: [], warnings: [], tests: statuses('written') });
       expect(runTests(folder, '--jobs', '1')).toMatchObject({ status: 0, tests: statuses('passed') });
       expect(runTests(folder, '--filter', 'Sec').tests).toMatchObject([{ name: 'Second' }]);
       expect(runTests(folder, '--filter', 'nothing')).toMatchObject({ status: 1, problems: [{ code: 'E_TEST' }] });
@@ -365,6 +365,103 @@ export const resource: ResourceId = 'anything' as string;
       expect(status).toBe(3);
       expect(stderr).toContain('The engine has no runner');
       expect(run(makeTests({}), ['test', '--jobs', '0']).status).toBe(2);
+    });
+  });
+
+  describe('the basic checks', () => {
+    const names = ['level', 'buffer size', 'latency', 'tail', 'state', 'earlier states', 'bypass'];
+    // Runs the real runner, and then `change` on its result, to see that the checks notice.
+    const makeEngine = (change = '') => {
+      const engine = makeProject({});
+      symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
+      mkdirSync(join(engine, 'bin'));
+      const script = `#!/usr/bin/env node
+Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spawnSync }]) => {
+  const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+  const { status, stdout } = spawnSync(${JSON.stringify(runnerFile)}, [process.argv[2]], { encoding: 'utf8' });
+  const result = JSON.parse(stdout);
+  if (status === 0) {
+    const wav = fs.readFileSync(job.output);
+    const scale = (by) => {
+      for (let at = wav.indexOf('data') + 8; at < wav.length; at += 4) wav.writeFloatLE(wav.readFloatLE(at) * by, at);
+    };
+    ${change}
+    fs.writeFileSync(job.output, wav);
+  }
+  console.log(JSON.stringify(result));
+  process.exitCode = status;
+});
+`;
+      writeFileSync(join(engine, 'bin/react2ap_runner'), script, { mode: 0o755 });
+      return engine;
+    };
+    const runChecks = (folder: string, change?: string) => {
+      const { status, stdout } = run(folder, ['test', '--json'], makeEngine(change));
+      const result = JSON.parse(stdout);
+      const named = (wanted: string) =>
+        result.checks.filter((c: { status: string }) => c.status === wanted).map((c: { name: string }) => c.name);
+      return { status, ...result, failed: named('failed'), skipped: named('skipped') };
+    };
+    const plugin = (processor = `gain({ id: 'out', db: 'level' })`) => makeProject({ 'plugin.config.ts': config(processor) });
+
+    test('a sound plugin passes, and keeps a state for its later versions', () => {
+      const folder = plugin();
+      const result = runChecks(folder);
+      expect(result).toMatchObject({ status: 0, problems: [], skipped: ['earlier states'] });
+      expect(result.checks.map((c: { name: string }) => c.name)).toEqual(names);
+      expect(existsSync(join(folder, 'tests/states/1.0.0.state'))).toBe(true);
+    });
+
+    test.each([
+      ['a sample that is not a number', `if (job.blockSize === 1) wav.writeFloatLE(NaN, wav.length - 4);`, ['level', 'buffer size']],
+      ['a runaway level', `if (job.sampleRate === 96000) scale(1000);`, ['level']],
+      ['sound that depends on the buffer size', `if (job.blockSize === 37) scale(1.001);`, ['buffer size']],
+      ['a latency that is not there', `result.latency += 100;`, ['latency', 'bypass']],
+      ['sound after the tail', `if (String(job.input).endsWith('tail-input.wav')) wav.writeFloatLE(0.001, wav.length - 4);`, ['tail']],
+      ['a state that is not loaded', `if (job.state) scale(1.001);`, ['state']],
+      ['a bypass that changes the sound', `if (job.parameters?.bypass) scale(1.001);`, ['bypass']],
+    ])('%s fails', (_, change, failed) => {
+      const result = runChecks(plugin(), change);
+      expect(result.status).toBe(1);
+      expect(result.failed).toEqual(failed);
+      expect(result.problems.map((p: { path: string }) => p.path).sort()).toEqual([...failed].sort());
+    });
+
+    test('states of earlier versions go through the migrations', () => {
+      const folder = plugin();
+      runChecks(folder);
+      const { lock } = compileGraph(
+        {
+          id: 'com.vendor.test',
+          name: 'Test',
+          vendor: 'Vendor',
+          vendorCode: 'Vndr',
+          version: '1.0.0',
+          kind: 'effect',
+          parameters: { level: parameter({ min: -24, max: 12, defaultValue: 0, unit: 'dB' }) },
+          processor: gain({ id: 'out', db: 'level' }),
+        },
+        readContract('blocks.json') as Catalog,
+        '0.1.0',
+      );
+      writeFileSync(join(folder, 'react2ap.lock.json'), serializeLock(lock));
+      const file = join(folder, 'plugin.config.ts');
+      const next = readFileSync(file, 'utf8')
+        .replaceAll('level', 'volume')
+        .replace(`version: '1.0.0'`, `version: '2.0.0', migrations: [{ before: '2.0.0', rename: { level: 'volume' } }]`);
+      expect(next).toContain('migrations');
+      writeFileSync(file, next);
+      expect(runChecks(folder)).toMatchObject({ status: 0, warnings: [], skipped: [] });
+
+      writeFileSync(join(folder, 'tests/states/1.0.0.state'), 'damaged');
+      const damaged = runChecks(folder);
+      expect(damaged.failed).toEqual(['earlier states']);
+      expect(damaged.problems[0].message).toContain('With the state of version 1.0.0');
+
+      rmSync(join(folder, 'tests/states/1.0.0.state'));
+      const missing = runChecks(folder);
+      expect(missing.skipped).toEqual(['earlier states']);
+      expect(missing.warnings).toHaveLength(1);
     });
   });
 

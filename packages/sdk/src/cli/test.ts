@@ -1,13 +1,14 @@
-import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import type { AudioResult, AudioTest } from '../test/index.ts';
+import type { AudioTest } from '../test/index.ts';
+import { runBasicChecks, type CheckOutcome } from './basic-checks.ts';
 import { check, graphName, type CheckResult } from './check.ts';
 import { ConfigError, runFile } from './config.ts';
 import { findEngine, findRunner } from './engine.ts';
-import type { Problem } from './graph/graph.ts';
+import type { Graph, Problem } from './graph/graph.ts';
 import type { LocatedProblem } from './project.ts';
-import { readWav, writeWav, type Sound } from './wav.ts';
+import { makeRender, type Render } from './render.ts';
+import { compare, readWav, writeWav, type Sound } from './wav.ts';
 
 const testFolder = 'tests';
 const suffix = '.audio.ts';
@@ -16,7 +17,7 @@ const outputFolder = '.react2ap/test';
 export interface TestOptions {
   /** Writes the reference files again. */
   update: boolean;
-  /** Only runs the tests with this text in their name or file. */
+  /** Only runs the tests with this text in their name or file, without the basic checks. */
   filter: string | undefined;
   jobs: number;
 }
@@ -40,6 +41,8 @@ export interface TestOutcome {
 }
 
 export interface TestResult extends CheckResult {
+  /** What has to hold for every plugin. */
+  checks: CheckOutcome[];
   tests: TestOutcome[];
 }
 
@@ -51,32 +54,31 @@ interface LoadedTest {
   test: AudioTest;
 }
 
-/** Renders the tests of a project and compares them with their reference files. */
+/** Does the basic checks, and renders the tests of a project and compares them with their reference files. */
 export async function runTests(root: string, sdkVersion: string, options: TestOptions): Promise<TestResult> {
   const checked = await check(root, sdkVersion);
-  if (checked.problems.length > 0) return { ...checked, tests: [] };
+  if (checked.problems.length > 0) return { ...checked, checks: [], tests: [] };
 
   const { loaded, problems } = await loadTests(root);
   const { filter } = options;
   const chosen = loaded.filter(({ name, file }) => !filter || name.includes(filter) || file.includes(filter));
-  if (filter && chosen.length === 0 && problems.length === 0)
-    problems.push({ code: 'E_TEST', path: '', message: `No test has "${filter}" in its name or file` });
-
-  const results: Awaited<ReturnType<typeof runTest>>[] = [];
-  if (chosen.length > 0) {
-    const runner = findRunner(findEngine());
-    let next = 0;
-    const work = async () => {
-      while (next < chosen.length) {
-        const index = next++;
-        results[index] = await runTest(root, runner, chosen[index]!, options.update);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(options.jobs, chosen.length) }, work));
+  if (filter && chosen.length === 0) {
+    if (problems.length === 0)
+      problems.push({ code: 'E_TEST', path: '', message: `No test has "${filter}" in its name or file` });
+    return { problems, warnings: checked.warnings, checks: [], tests: [] };
   }
+
+  const render = makeRender(findRunner(findEngine()), options.jobs);
+  const graphFile = join(root, graphName);
+  const graph = JSON.parse(readFileSync(graphFile, 'utf8')) as Graph;
+  const [basic, results] = await Promise.all([
+    filter ? { checks: [], problems: [], warnings: [] } : runBasicChecks(root, graph, graphFile, render),
+    Promise.all(chosen.map((test) => runTest(root, render, test, options.update))),
+  ]);
   return {
-    problems: [...problems, ...results.flatMap((result) => result.problems)],
-    warnings: checked.warnings,
+    problems: [...problems, ...basic.problems, ...results.flatMap((result) => result.problems)],
+    warnings: [...checked.warnings, ...basic.warnings],
+    checks: basic.checks,
     tests: results.map(({ outcome }) => outcome),
   };
 }
@@ -106,7 +108,7 @@ async function loadTests(root: string): Promise<{ loaded: LoadedTest[]; problems
 
 async function runTest(
   root: string,
-  runner: string,
+  render: Render,
   { id, name, file, test }: LoadedTest,
   update: boolean,
 ): Promise<{ outcome: TestOutcome; problems: LocatedProblem[] }> {
@@ -121,23 +123,18 @@ async function runTest(
   const { name: _, tolerance = -90, expect, reference = !expect, ...settings } = test;
   if (!Number.isFinite(tolerance)) return failTest('The tolerance has to be a number');
 
-  const outputFile = join(root, outputFolder, `${id}.wav`);
   const differenceName = `${outputFolder}/${id}.difference.wav`;
-  mkdirSync(dirname(outputFile), { recursive: true });
   rmSync(join(root, differenceName), { force: true });
 
-  const rendered = await render(runner, join(root, outputFolder, `${id}.json`), {
+  const rendered = await render(join(root, outputFolder, id), {
     input: { signal: 'silence', seconds: 2 },
     ...settings,
     ...resolveFiles(test, dirname(join(root, file))),
     graph: join(root, graphName),
     bundle: root,
-    output: outputFile,
   });
   if ('errors' in rendered) return fail(rendered.errors);
-  const bytes = readFileSync(outputFile);
-  const sound = readWav(bytes);
-  if (!sound) throw new Error(`The runner wrote a file that cannot be read: ${outputFile}`);
+  const { sound } = rendered;
 
   // Before the reference, so that a sound known to be wrong does not become one.
   if (expect) {
@@ -153,7 +150,7 @@ async function runTest(
   const referenceName = `${testFolder}/${id}.reference.wav`;
   const referenceFile = join(root, referenceName);
   if (update || !existsSync(referenceFile)) {
-    writeFileSync(referenceFile, bytes);
+    writeFileSync(referenceFile, writeWav(sound));
     return done('written');
   }
   const expected = readWav(readFileSync(referenceFile));
@@ -185,32 +182,3 @@ function resolveFiles({ input, resources }: AudioTest, folder: string): Record<s
 
 const describeShape = ({ sampleRate, channels }: Sound) =>
   `${channels.length} channels of ${channels[0]?.length ?? 0} samples at ${sampleRate} Hz`;
-
-/** The sounds have the same shape. A sample that is not a number counts as an infinite difference. */
-function compare(sound: Sound, expected: Sound) {
-  let largest = 0;
-  let frame = 0;
-  let channel = 0;
-  const channels = sound.channels.map((samples, c) =>
-    samples.map((sample, i) => {
-      const difference = sample - expected.channels[c]![i]!;
-      const size = Number.isNaN(difference) ? Infinity : Math.abs(difference);
-      if (size > largest) [largest, frame, channel] = [size, i, c];
-      return difference;
-    }),
-  );
-  return { largest, frame, channel, channels };
-}
-
-type Rendered = Omit<AudioResult, 'output'> | { errors: Problem[] };
-
-function render(runner: string, jobFile: string, job: Record<string, unknown>): Promise<Rendered> {
-  writeFileSync(jobFile, JSON.stringify(job, null, 2));
-  return new Promise((done, reject) => {
-    execFile(runner, [jobFile], (error, stdout, stderr) => {
-      // 1 stands for a job or graph that cannot be used, with the reasons in the output.
-      if (!error || error.code === 1) done(JSON.parse(stdout) as Rendered);
-      else reject(new Error(`The runner failed: ${stdout.trim() || stderr.trim() || error.message}`));
-    });
-  });
-}
