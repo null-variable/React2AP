@@ -270,14 +270,14 @@ test('an envelope hears the MIDI input', () => {
 });
 
 test('steps become numbered settings, and a source sends its value only when asked', () => {
-  const steps = stepSequencer({ id: 'seq', steps: [0, 0.5, -1], stream: 'position' });
+  const steps = stepSequencer({ id: 'seq', steps: [0, 50, -100], stream: 'position' });
   const { graph, problems } = build(gain({ id: 'level', db: modulate(-6, steps, 0.1) }));
   expect(problems).toEqual([]);
   expect(graph.graph.nodes.find(({ id }) => id === 'seq')!.settings).toEqual({
     steps: { const: 3 },
     step1: { const: 0 },
-    step2: { const: 0.5 },
-    step3: { const: -1 },
+    step2: { const: 50 },
+    step3: { const: -100 },
   });
   expect(graph.streams).toEqual([{ id: 'position', node: 'seq', kind: 'modValue' }]);
   expect(build(gain({ id: 'level', db: modulate(-6, lfo({ id: 'slow' }), 0.1) })).graph.streams).toEqual([]);
@@ -309,7 +309,7 @@ test('the engine finds the same mistakes in modulations at the same places', () 
   };
   const cases: [Node, string[]][] = [
     [level(macro({ id: 'hand' }), 'depth'), []],
-    [level(stepSequencer({ id: 'seq', steps: [0, 0.5, -1], stream: 'position' })), []],
+    [level(stepSequencer({ id: 'seq', steps: [0, 50, -100], stream: 'position' })), []],
     [chain(heard, level(heard)), []],
     [oversample(2, level(slow), { id: 'os' }), []],
     [loop(50, 0.1), []],
