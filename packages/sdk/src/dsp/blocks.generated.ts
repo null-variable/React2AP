@@ -1,11 +1,11 @@
 // Generated from the engine's block catalog by scripts/generate-blocks.ts. Do not edit.
 import type { Node } from '../core/index.ts';
 import { type CommonOptions, block } from './block.ts';
-import type { Beats, ResourceRef, Setting } from './setting.ts';
+import type { Beats, Mod, ResourceRef, Setting } from './setting.ts';
 
 export interface GainOptions extends CommonOptions {
   /** -120 to 24 dB, default 0. */
-  db?: Setting<number>;
+  db?: Setting<number> | Mod;
 }
 
 export function gain(options: GainOptions = {}): Node {
@@ -14,7 +14,7 @@ export function gain(options: GainOptions = {}): Node {
 
 export interface PanOptions extends CommonOptions {
   /** -100 to 100 %, default 0. */
-  pan?: Setting<number>;
+  pan?: Setting<number> | Mod;
   /** Default "-3dB". */
   law?: Setting<'0dB' | '-3dB' | '-4.5dB' | '-6dB'>;
 }
@@ -25,7 +25,7 @@ export function pan(options: PanOptions = {}): Node {
 
 export interface StereoOptions extends CommonOptions {
   /** 0 to 200 %, default 100. */
-  width?: Setting<number>;
+  width?: Setting<number> | Mod;
   /** Default false. */
   swap?: Setting<boolean>;
   /** Default false. */
@@ -33,7 +33,7 @@ export interface StereoOptions extends CommonOptions {
   /** Default false. */
   bassMono?: Setting<boolean>;
   /** 20 to 500 Hz, default 120. */
-  bassMonoFrequency?: Setting<number>;
+  bassMonoFrequency?: Setting<number> | Mod;
   /** Default "none". */
   convert?: 'none' | 'lrToMs' | 'msToLr';
 }
@@ -77,11 +77,11 @@ export interface FilterOptions extends CommonOptions {
   /** Default "lowpass". */
   type?: Setting<'lowpass' | 'highpass' | 'bandpass' | 'notch' | 'peak' | 'lowshelf' | 'highshelf' | 'tilt'>;
   /** 20 to 20000 Hz, default 1000. */
-  frequency?: Setting<number>;
+  frequency?: Setting<number> | Mod;
   /** 0.1 to 18, default 0.707. */
-  q?: Setting<number>;
+  q?: Setting<number> | Mod;
   /** -30 to 30 dB, default 0. */
-  gain?: Setting<number>;
+  gain?: Setting<number> | Mod;
   /** Default "12". */
   slope?: Setting<'6' | '12' | '24' | '36' | '48' | 6 | 12 | 24 | 36 | 48>;
 }
@@ -96,11 +96,11 @@ export interface EqBand {
   /** Default "peak". */
   type?: Setting<'peak' | 'lowshelf' | 'highshelf' | 'lowpass' | 'highpass' | 'notch' | 'bandpass' | 'tilt'>;
   /** 20 to 20000 Hz. */
-  frequency?: Setting<number>;
+  frequency?: Setting<number> | Mod;
   /** -30 to 30 dB, default 0. */
-  gain?: Setting<number>;
+  gain?: Setting<number> | Mod;
   /** 0.1 to 18, default 0.707. */
-  q?: Setting<number>;
+  q?: Setting<number> | Mod;
   /** Default "12". */
   slope?: Setting<'6' | '12' | '24' | '36' | '48' | '72' | '96' | 6 | 12 | 24 | 36 | 48 | 72 | 96>;
   /** Default "stereo". */
@@ -122,9 +122,9 @@ export function eq(options: EqOptions = {}): Node {
 
 export interface AllpassOptions extends CommonOptions {
   /** 20 to 20000 Hz, default 1000. */
-  frequency?: Setting<number>;
+  frequency?: Setting<number> | Mod;
   /** 0.1 to 18, default 0.707. */
-  q?: Setting<number>;
+  q?: Setting<number> | Mod;
   /** Default "2". */
   order?: Setting<'1' | '2' | 1 | 2>;
   /** 1 to 12, default 1. */
@@ -137,13 +137,13 @@ export function allpass(options: AllpassOptions = {}): Node {
 
 export interface CombOptions extends CommonOptions {
   /** 0.05 to 100 ms, default 5. */
-  delay?: Setting<number> | Beats;
+  delay?: Setting<number> | Beats | Mod;
   /** -99 to 99 %, default 50. */
-  feedback?: Setting<number>;
+  feedback?: Setting<number> | Mod;
   /** Default "feedback". */
   mode?: Setting<'feedback' | 'feedforward'>;
   /** 200 to 20000 Hz, default 20000. */
-  damping?: Setting<number>;
+  damping?: Setting<number> | Mod;
 }
 
 export function comb(options: CombOptions = {}): Node {
@@ -156,11 +156,11 @@ export interface FormantFilterOptions extends CommonOptions {
   /** Default "o". */
   vowelB?: Setting<'a' | 'e' | 'i' | 'o' | 'u'>;
   /** 0 to 100 %, default 0. */
-  morph?: Setting<number>;
+  morph?: Setting<number> | Mod;
   /** -12 to 12 semitones, default 0. */
-  shift?: Setting<number>;
+  shift?: Setting<number> | Mod;
   /** 1 to 30, default 8. */
-  q?: Setting<number>;
+  q?: Setting<number> | Mod;
 }
 
 export function formantFilter(options: FormantFilterOptions = {}): Node {
@@ -169,19 +169,19 @@ export function formantFilter(options: FormantFilterOptions = {}): Node {
 
 export interface CompressorOptions extends CommonOptions {
   /** -60 to 0 dB, default -18. */
-  threshold?: Setting<number>;
+  threshold?: Setting<number> | Mod;
   /** 1 to 100 ratio, default 4. */
-  ratio?: Setting<number>;
+  ratio?: Setting<number> | Mod;
   /** 0 to 24 dB, default 6. */
-  knee?: Setting<number>;
+  knee?: Setting<number> | Mod;
   /** 0.01 to 500 ms, default 10. */
-  attack?: Setting<number>;
+  attack?: Setting<number> | Mod;
   /** 1 to 5000 ms, default 150. */
-  release?: Setting<number>;
+  release?: Setting<number> | Mod;
   /** Default false. */
   autoRelease?: Setting<boolean>;
   /** -24 to 24 dB, default 0. */
-  makeup?: Setting<number>;
+  makeup?: Setting<number> | Mod;
   /** Default false. */
   autoMakeup?: Setting<boolean>;
   /** Default "feedforward". */
@@ -191,9 +191,9 @@ export interface CompressorOptions extends CommonOptions {
   /** 0 to 100 %, default 100. */
   stereoLink?: Setting<number>;
   /** 20 to 2000 Hz, default 20. */
-  detectorLowCut?: Setting<number>;
+  detectorLowCut?: Setting<number> | Mod;
   /** 1000 to 20000 Hz, default 20000. */
-  detectorHighCut?: Setting<number>;
+  detectorHighCut?: Setting<number> | Mod;
   /** Default "0", changes the latency. */
   lookahead?: Setting<'0' | '1' | '2' | '5' | '10' | 0 | 1 | 2 | 5 | 10>;
   /** Heard by the detector instead of the input. */
@@ -210,7 +210,7 @@ export interface LimiterOptions extends CommonOptions {
   /** -30 to 0 dB, default -0.3. */
   ceiling?: Setting<number>;
   /** 1 to 1000 ms, default 50. */
-  release?: Setting<number>;
+  release?: Setting<number> | Mod;
   /** Default false, changes the latency. */
   truePeak?: Setting<boolean>;
   /** 0 to 100 %, default 100. */
@@ -229,17 +229,17 @@ export function limiter(options: LimiterOptions = {}): Node {
 
 export interface GateOptions extends CommonOptions {
   /** -80 to 0 dB, default -40. */
-  threshold?: Setting<number>;
+  threshold?: Setting<number> | Mod;
   /** 0 to 12 dB, default 3. */
   hysteresis?: Setting<number>;
   /** -80 to 0 dB, default -80. */
-  range?: Setting<number>;
+  range?: Setting<number> | Mod;
   /** 0.01 to 100 ms, default 0.5. */
-  attack?: Setting<number>;
+  attack?: Setting<number> | Mod;
   /** 0 to 2000 ms, default 20. */
-  hold?: Setting<number>;
+  hold?: Setting<number> | Mod;
   /** 1 to 5000 ms, default 100. */
-  release?: Setting<number>;
+  release?: Setting<number> | Mod;
   /** Default "gate". */
   mode?: Setting<'gate' | 'duck'>;
   /** Default "peak". */
@@ -247,9 +247,9 @@ export interface GateOptions extends CommonOptions {
   /** 0 to 100 %, default 100. */
   stereoLink?: Setting<number>;
   /** 20 to 2000 Hz, default 20. */
-  detectorLowCut?: Setting<number>;
+  detectorLowCut?: Setting<number> | Mod;
   /** 1000 to 20000 Hz, default 20000. */
-  detectorHighCut?: Setting<number>;
+  detectorHighCut?: Setting<number> | Mod;
   /** Default "0", changes the latency. */
   lookahead?: Setting<'0' | '1' | '2' | '5' | '10' | 0 | 1 | 2 | 5 | 10>;
   /** Heard by the detector instead of the input. */
@@ -264,11 +264,11 @@ export function gate(options: GateOptions = {}): Node {
 
 export interface TransientOptions extends CommonOptions {
   /** -100 to 100 %, default 0. */
-  attack?: Setting<number>;
+  attack?: Setting<number> | Mod;
   /** -100 to 100 %, default 0. */
-  sustain?: Setting<number>;
+  sustain?: Setting<number> | Mod;
   /** 1 to 50 ms, default 10. */
-  speed?: Setting<number>;
+  speed?: Setting<number> | Mod;
   /** 0 to 100 %, default 100. */
   stereoLink?: Setting<number>;
   /** Heard by the detector instead of the input. */
@@ -287,21 +287,21 @@ export interface DynamicEqBand {
   /** Default "peak". */
   type?: Setting<'peak' | 'lowshelf' | 'highshelf'>;
   /** 20 to 20000 Hz. */
-  frequency?: Setting<number>;
+  frequency?: Setting<number> | Mod;
   /** 0.1 to 18, default 1. */
-  q?: Setting<number>;
+  q?: Setting<number> | Mod;
   /** -30 to 30 dB, default 0. */
-  gain?: Setting<number>;
+  gain?: Setting<number> | Mod;
   /** -60 to 0 dB, default -24. */
-  threshold?: Setting<number>;
+  threshold?: Setting<number> | Mod;
   /** -24 to 24 dB, default -6. */
-  range?: Setting<number>;
+  range?: Setting<number> | Mod;
   /** 1 to 20 ratio, default 4. */
-  ratio?: Setting<number>;
+  ratio?: Setting<number> | Mod;
   /** 0.1 to 500 ms, default 5. */
-  attack?: Setting<number>;
+  attack?: Setting<number> | Mod;
   /** 1 to 5000 ms, default 100. */
-  release?: Setting<number>;
+  release?: Setting<number> | Mod;
 }
 
 export interface DynamicEqOptions extends CommonOptions {
@@ -325,13 +325,13 @@ export function dynamicEq(options: DynamicEqOptions = {}): Node {
 
 export interface SaturatorOptions extends CommonOptions {
   /** 0 to 48 dB, default 6. */
-  drive?: Setting<number>;
+  drive?: Setting<number> | Mod;
   /** Default "tanh". */
   curve?: Setting<'tanh' | 'tape' | 'tube' | 'hardClip' | 'fold'>;
   /** -100 to 100 %, default 0. */
-  bias?: Setting<number>;
+  bias?: Setting<number> | Mod;
   /** -48 to 12 dB, default 0. */
-  output?: Setting<number>;
+  output?: Setting<number> | Mod;
   /** Default true. */
   compensate?: Setting<boolean>;
 }
@@ -344,9 +344,9 @@ export interface WaveshaperOptions extends CommonOptions {
   /** -4 to 4, default [-1,1]. */
   table?: readonly number[];
   /** 0 to 48 dB, default 0. */
-  drive?: Setting<number>;
+  drive?: Setting<number> | Mod;
   /** -48 to 12 dB, default 0. */
-  output?: Setting<number>;
+  output?: Setting<number> | Mod;
 }
 
 export function waveshaper(options: WaveshaperOptions = {}): Node {
@@ -355,13 +355,13 @@ export function waveshaper(options: WaveshaperOptions = {}): Node {
 
 export interface BitcrusherOptions extends CommonOptions {
   /** 1 to 24, default 24. */
-  bits?: Setting<number>;
+  bits?: Setting<number> | Mod;
   /** 100 to 192000 Hz, default 192000. */
-  rate?: Setting<number>;
+  rate?: Setting<number> | Mod;
   /** Default false. */
   dither?: Setting<boolean>;
   /** 0 to 100 %, default 100. */
-  mix?: Setting<number>;
+  mix?: Setting<number> | Mod;
 }
 
 export function bitcrusher(options: BitcrusherOptions = {}): Node {
@@ -370,64 +370,190 @@ export function bitcrusher(options: BitcrusherOptions = {}): Node {
 
 export interface DelayOptions extends CommonOptions {
   /** 1 to 10000 ms, default 375. */
-  time?: Setting<number> | Beats;
+  time?: Setting<number> | Beats | Mod;
   /** 1 to 10000 ms, default 375. */
-  timeRight?: Setting<number> | Beats;
+  timeRight?: Setting<number> | Beats | Mod;
   /** Default true. */
   link?: Setting<boolean>;
   /** 0 to 110 %, default 35. */
-  feedback?: Setting<number>;
+  feedback?: Setting<number> | Mod;
   /** Default "stereo". */
   mode?: Setting<'stereo' | 'pingPong' | 'mono'>;
   /** 20 to 2000 Hz, default 20. */
-  lowCut?: Setting<number>;
+  lowCut?: Setting<number> | Mod;
   /** 1000 to 20000 Hz, default 20000. */
-  highCut?: Setting<number>;
+  highCut?: Setting<number> | Mod;
   /** 0 to 100 %, default 0. */
-  saturation?: Setting<number>;
+  saturation?: Setting<number> | Mod;
   /** Default true. */
   limit?: Setting<boolean>;
   /** 0 to 100 %, default 0. */
-  wow?: Setting<number>;
+  wow?: Setting<number> | Mod;
   /** 0 to 100 %, default 0. */
-  flutter?: Setting<number>;
+  flutter?: Setting<number> | Mod;
   /** Default "crossfade". */
   smoothing?: Setting<'interpolate' | 'crossfade' | 'pitch'>;
   /** 0 to 100 %, default 35. */
-  mix?: Setting<number>;
+  mix?: Setting<number> | Mod;
 }
 
 export function delay(options: DelayOptions = {}): Node {
   return block('delay', options);
 }
 
+export interface ChorusOptions extends CommonOptions {
+  /** 0.01 to 10 Hz, default 0.8. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 0 to 10 ms, default 2. */
+  depth?: Setting<number> | Mod;
+  /** 1 to 40 ms, default 12. */
+  delay?: Setting<number> | Mod;
+  /** 1 to 4, default 2. */
+  voices?: number;
+  /** 0 to 180, default 90. */
+  spread?: Setting<number> | Mod;
+  /** 0 to 100 %, default 50. */
+  mix?: Setting<number> | Mod;
+}
+
+export function chorus(options: ChorusOptions = {}): Node {
+  return block('chorus', options);
+}
+
+export interface FlangerOptions extends CommonOptions {
+  /** 0.01 to 10 Hz, default 0.25. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 0.1 to 10 ms, default 1. */
+  delay?: Setting<number> | Mod;
+  /** 0 to 10 ms, default 3. */
+  depth?: Setting<number> | Mod;
+  /** -95 to 95 %, default 40. */
+  feedback?: Setting<number> | Mod;
+  /** 0 to 180, default 90. */
+  spread?: Setting<number> | Mod;
+  /** 0 to 100 %, default 50. */
+  mix?: Setting<number> | Mod;
+}
+
+export function flanger(options: FlangerOptions = {}): Node {
+  return block('flanger', options);
+}
+
+export interface PhaserOptions extends CommonOptions {
+  /** 0.01 to 10 Hz, default 0.4. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 50 to 10000 Hz, default 800. */
+  frequency?: Setting<number> | Mod;
+  /** 0 to 4, default 1.5. */
+  depth?: Setting<number> | Mod;
+  /** Default "4". */
+  stages?: Setting<'2' | '4' | '6' | '8' | '12' | 2 | 4 | 6 | 8 | 12>;
+  /** -95 to 95 %, default 30. */
+  feedback?: Setting<number> | Mod;
+  /** 0 to 180, default 90. */
+  spread?: Setting<number> | Mod;
+  /** 0 to 100 %, default 50. */
+  mix?: Setting<number> | Mod;
+}
+
+export function phaser(options: PhaserOptions = {}): Node {
+  return block('phaser', options);
+}
+
+export interface TremoloOptions extends CommonOptions {
+  /** 0.01 to 40 Hz, default 5. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 0 to 100 %, default 50. */
+  depth?: Setting<number> | Mod;
+  /** Default "sine". */
+  shape?: Setting<'sine' | 'triangle' | 'square'>;
+  /** 0 to 180, default 0. */
+  spread?: Setting<number> | Mod;
+}
+
+export function tremolo(options: TremoloOptions = {}): Node {
+  return block('tremolo', options);
+}
+
+export interface VibratoOptions extends CommonOptions {
+  /** 0.1 to 14 Hz, default 5. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 0 to 200 cents, default 20. */
+  depth?: Setting<number> | Mod;
+}
+
+export function vibrato(options: VibratoOptions = {}): Node {
+  return block('vibrato', options);
+}
+
+export interface RingModOptions extends CommonOptions {
+  /** 0.1 to 10000 Hz, default 440. */
+  frequency?: Setting<number> | Mod;
+  /** 0 to 100 %, default 100. */
+  mix?: Setting<number> | Mod;
+}
+
+export function ringMod(options: RingModOptions = {}): Node {
+  return block('ringMod', options);
+}
+
+export interface FreqShiftOptions extends CommonOptions {
+  /** -5000 to 5000 Hz, default 0. */
+  shift?: Setting<number> | Mod;
+  /** 0 to 95 %, default 0. */
+  feedback?: Setting<number> | Mod;
+  /** 0 to 100 %, default 100. */
+  mix?: Setting<number> | Mod;
+}
+
+export function freqShift(options: FreqShiftOptions = {}): Node {
+  return block('freqShift', options);
+}
+
+export interface RotaryOptions extends CommonOptions {
+  /** Default "slow". */
+  speed?: Setting<'stop' | 'slow' | 'fast'>;
+  /** 25 to 400 %, default 100. */
+  acceleration?: Setting<number>;
+  /** -100 to 100 %, default 0. */
+  balance?: Setting<number> | Mod;
+  /** 0 to 100 %, default 50. */
+  distance?: Setting<number> | Mod;
+  /** 0 to 100 %, default 100. */
+  mix?: Setting<number> | Mod;
+}
+
+export function rotary(options: RotaryOptions = {}): Node {
+  return block('rotary', options);
+}
+
 export interface ReverbOptions extends CommonOptions {
   /** Default "hall". */
   algorithm?: Setting<'room' | 'hall' | 'plate' | 'spring'>;
   /** 0 to 100 %, default 50. */
-  size?: Setting<number>;
+  size?: Setting<number> | Mod;
   /** 0.1 to 30 s, default 2.5. */
-  decay?: Setting<number>;
+  decay?: Setting<number> | Mod;
   /** 0 to 500 ms, default 10. */
-  predelay?: Setting<number> | Beats;
+  predelay?: Setting<number> | Beats | Mod;
   /** 1000 to 20000 Hz, default 8000. */
-  damping?: Setting<number>;
+  damping?: Setting<number> | Mod;
   /** 25 to 200 %, default 100. */
-  lowDecay?: Setting<number>;
+  lowDecay?: Setting<number> | Mod;
   /** 0 to 100 %, default 70. */
-  diffusion?: Setting<number>;
+  diffusion?: Setting<number> | Mod;
   /** 0 to 100 %, default 20. */
-  modulation?: Setting<number>;
+  modulation?: Setting<number> | Mod;
   /** 0 to 200 %, default 100. */
-  width?: Setting<number>;
+  width?: Setting<number> | Mod;
   /** 20 to 1000 Hz, default 20. */
-  lowCut?: Setting<number>;
+  lowCut?: Setting<number> | Mod;
   /** 1000 to 20000 Hz, default 20000. */
-  highCut?: Setting<number>;
+  highCut?: Setting<number> | Mod;
   /** Default false. */
   freeze?: Setting<boolean>;
   /** 0 to 100 %, default 30. */
-  mix?: Setting<number>;
+  mix?: Setting<number> | Mod;
 }
 
 export function reverb(options: ReverbOptions = {}): Node {
@@ -447,17 +573,144 @@ export interface ConvolutionOptions extends CommonOptions {
   /** 50 to 200 %, default 100. */
   stretch?: Setting<number>;
   /** 20 to 1000 Hz, default 20. */
-  lowCut?: Setting<number>;
+  lowCut?: Setting<number> | Mod;
   /** 1000 to 20000 Hz, default 20000. */
-  highCut?: Setting<number>;
+  highCut?: Setting<number> | Mod;
   /** Default true. */
   normalize?: Setting<boolean>;
   /** 0 to 100 %, default 100. */
-  mix?: Setting<number>;
+  mix?: Setting<number> | Mod;
 }
 
 export function convolution(options: ConvolutionOptions): Node {
   return block('convolution', options);
+}
+
+export interface LfoOptions extends CommonOptions {
+  /** Default "sine". */
+  shape?: Setting<'sine' | 'triangle' | 'sawUp' | 'sawDown' | 'square'>;
+  /** 0.01 to 40 Hz, default 1. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 0 to 360, default 0. */
+  phase?: Setting<number> | Mod;
+  /** 1 to 99 %, default 50. */
+  pulseWidth?: Setting<number> | Mod;
+  /** Default true. */
+  sync?: Setting<boolean>;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function lfo(options: LfoOptions = {}): Node {
+  return block('lfo', options);
+}
+
+export interface EnvelopeOptions extends CommonOptions {
+  /** 0 to 5000 ms, default 0. */
+  delay?: Setting<number> | Beats | Mod;
+  /** 0.1 to 10000 ms, default 5. */
+  attack?: Setting<number> | Beats | Mod;
+  /** 0 to 5000 ms, default 0. */
+  hold?: Setting<number> | Beats | Mod;
+  /** 1 to 20000 ms, default 200. */
+  decay?: Setting<number> | Beats | Mod;
+  /** 0 to 100 %, default 70. */
+  sustain?: Setting<number> | Mod;
+  /** 1 to 20000 ms, default 300. */
+  release?: Setting<number> | Beats | Mod;
+  /** -100 to 100 %, default 50. */
+  curve?: Setting<number>;
+  /** Default true. */
+  retrigger?: Setting<boolean>;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function envelope(options: EnvelopeOptions = {}): Node {
+  return block('envelope', options);
+}
+
+export interface EnvelopeFollowerOptions extends CommonOptions {
+  /** Default "peak". */
+  detector?: Setting<'peak' | 'rms'>;
+  /** 0.1 to 500 ms, default 10. */
+  attack?: Setting<number> | Mod;
+  /** 1 to 5000 ms, default 150. */
+  release?: Setting<number> | Mod;
+  /** -96 to -6 dB, default -48. */
+  floor?: Setting<number>;
+  /** -48 to 24 dB, default 0. */
+  ceiling?: Setting<number>;
+  /** Heard by the detector instead of the input. */
+  sidechain?: Node;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function envelopeFollower(options: EnvelopeFollowerOptions = {}): Node {
+  return block('envelopeFollower', options);
+}
+
+export interface StepSequencerOptions extends CommonOptions {
+  /** 1 to 32 steps, each -100 to 100 %. */
+  steps?: readonly (Setting<number>)[];
+  /** 0.05 to 50 Hz, default 8. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 0 to 100 %, default 0. */
+  glide?: Setting<number> | Mod;
+  /** 0 to 75 %, default 0. */
+  swing?: Setting<number> | Mod;
+  /** Default true. */
+  sync?: Setting<boolean>;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function stepSequencer(options: StepSequencerOptions = {}): Node {
+  return block('stepSequencer', options);
+}
+
+export interface RandomOptions extends CommonOptions {
+  /** Default "hold". */
+  mode?: Setting<'hold' | 'smooth'>;
+  /** 0.01 to 50 Hz, default 2. */
+  rate?: Setting<number> | Beats | Mod;
+  /** 0 to 65535, default 0. */
+  seed?: number;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function random(options: RandomOptions = {}): Node {
+  return block('random', options);
+}
+
+export interface MacroOptions extends CommonOptions {
+  /** 0 to 100 %, default 0. */
+  value?: Setting<number> | Mod;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function macro(options: MacroOptions = {}): Node {
+  return block('macro', options);
+}
+
+export interface MidiSourceOptions extends CommonOptions {
+  /** Default "velocity". */
+  source?: 'velocity' | 'note' | 'gate' | 'cc' | 'aftertouch' | 'pitchBend';
+  /** 0 to 127, default 1. */
+  controller?: Setting<number>;
+  /** 0 to 16, default 0. */
+  channel?: Setting<number>;
+  /** 0 to 500 ms, default 5. */
+  smoothing?: Setting<number>;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function midiSource(options: MidiSourceOptions = {}): Node {
+  return block('midiSource', options);
 }
 
 export interface AnalyzerOptions extends CommonOptions {

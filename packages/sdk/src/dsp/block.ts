@@ -19,15 +19,27 @@ interface NodeOptions extends CommonOptions {
 
 type Band = Readonly<Record<string, SettingInput | undefined>>;
 
-/** Makes the node of a block. A list of bands becomes the settings band1Type, band1Gain and so on. */
+/**
+ * Makes the node of a block. A list of bands becomes the settings band1Type, band1Gain and so on, a list of steps
+ * the settings step1, step2 and so on.
+ */
 export function block(type: string, options: NodeOptions): Node {
   const { id, bypass, version, stream, gainReduction, sidechain, ...rest } = options;
-  const { bands, ...settings } = rest as Record<string, SettingInput | undefined> & { bands?: readonly Band[] };
+  const { bands, steps, ...settings } = rest as Record<string, SettingInput | undefined> & {
+    bands?: readonly Band[];
+    steps?: readonly SettingInput[];
+  };
   if (bands) {
     settings['bands'] = bands.length;
     bands.forEach((band, index) => {
       for (const [name, value] of Object.entries(band))
         settings[`band${index + 1}${name.charAt(0).toUpperCase()}${name.slice(1)}`] = value;
+    });
+  }
+  if (steps) {
+    settings['steps'] = steps.length;
+    steps.forEach((step, index) => {
+      settings[`step${index + 1}`] = step;
     });
   }
   return markOrigin({

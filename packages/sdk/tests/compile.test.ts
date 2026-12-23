@@ -1,5 +1,9 @@
-import { expect, test } from 'bun:test';
-import { readContract } from '../scripts/contracts.ts';
+import { afterAll, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readContract, runnerFile } from '../scripts/contracts.ts';
 import type { Catalog } from '../src/cli/graph/catalog.ts';
 import { serializeGraph } from '../src/cli/graph/check.ts';
 import { compile } from '../src/cli/graph/compile.ts';
@@ -7,15 +11,22 @@ import type { Graph } from '../src/cli/graph/graph.ts';
 import { definePlugin, type Node, type PluginDeclaration } from '../src/core/index.ts';
 import {
   analyzer,
+  beats,
   chain,
+  comb,
   compressor,
   convolution,
   delay,
+  envelope,
+  envelopeFollower,
   feedback,
   filter,
   gain,
+  lfo,
   limiter,
+  macro,
   mix,
+  modulate,
   oversample,
   parallel,
   resource,
@@ -23,10 +34,13 @@ import {
   select,
   sidechain,
   split,
+  stepSequencer,
 } from '../src/dsp/index.ts';
 import { bool, choice, parameter } from '../src/parameters/index.ts';
 
 const catalog = readContract('blocks.json') as Catalog;
+const folder = mkdtempSync(join(tmpdir(), 'react2ap-compile-'));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 function build(processor: Node, rest: Partial<PluginDeclaration> = {}) {
   const declaration: PluginDeclaration = {
@@ -187,6 +201,140 @@ test('instruments and MIDI plugins get their default buses', () => {
   const midi = build(chain(), { kind: 'midi' });
   expect(midi.problems).toEqual([]);
   expect(edgesOf(midi.graph.graph)).toEqual(['input_midi:midiOut > output_midi:midiIn']);
+});
+
+test('a source used by several settings is one node, and nested sources become a list', () => {
+  const slow = lfo({ id: 'slow', rate: beats('1/4') });
+  const hand = macro({ id: 'hand' });
+  const depth = parameter({ min: 0, max: 1, defaultValue: 0.5 });
+  const processor = chain(
+    filter({ id: 'cut', frequency: modulate(modulate(1000, slow, 0.3), hand, 'depth') }),
+    gain({ id: 'level', db: modulate(-6, slow, -0.1) }),
+  );
+  const { graph, problems } = build(processor, { parameters: { depth } });
+  expect(problems).toEqual([]);
+  const nodes = graph.graph.nodes;
+  expect(nodes.map(({ id }) => id).sort()).toEqual(['cut', 'hand', 'input_main', 'level', 'output_main', 'slow']);
+  expect(nodes.find(({ id }) => id === 'cut')!.settings['frequency']).toEqual({
+    mod: [
+      { source: 'slow', amount: 0.3 },
+      { source: 'hand', amount: { param: 'depth' } },
+    ],
+    base: { const: 1000 },
+  });
+  expect(nodes.find(({ id }) => id === 'level')!.settings['db']).toEqual({
+    mod: 'slow',
+    amount: -0.1,
+    base: { const: -6 },
+  });
+  expect(edgesOf(graph.graph)).toEqual(['input_main:out > cut:in', 'cut:out > level:in', 'level:out > output_main:in']);
+});
+
+test('subgraphs use the sources around them', () => {
+  const slow = lfo({ id: 'slow' });
+  const inner = oversample(2, gain({ id: 'deep', db: modulate(-6, slow, 0.1) }), { id: 'os' });
+  const loop = feedback(chain(delay({ id: 'echo', time: 100, timeRight: 100 }), inner), { id: 'loop' });
+  const { graph, problems } = build(loop);
+  expect(problems).toEqual([]);
+  expect(graph.graph.nodes.map(({ id }) => id)).toContain('slow');
+
+  const heard = envelopeFollower({ id: 'heard' });
+  const outside = chain(oversample(2, heard, { id: 'os' }), gain({ id: 'level', db: modulate(-6, heard, 0.1) }));
+  expect(codesOf(build(outside))).toEqual(['E_PARAM_REF']);
+});
+
+test('sources that listen are placed by the declaration', () => {
+  const heard = envelopeFollower({ id: 'heard' });
+  const level = gain({ id: 'level', db: modulate(-6, heard, 0.1) });
+  const { graph, problems, warnings } = build(chain(parallel(heard, level), sidechain()), {
+    buses: [
+      { id: 'main', direction: 'in', kind: 'audio' },
+      { id: 'sidechain', direction: 'in', kind: 'audio' },
+      { id: 'main', direction: 'out', kind: 'audio' },
+    ],
+  });
+  expect(problems).toEqual([]);
+  expect(graph.graph.nodes.map(({ id }) => id)).toEqual(['input_main', 'input_sidechain', 'output_main']);
+  expect(warnings).toHaveLength(2);
+  expect(build(chain(heard, level)).problems).toEqual([]);
+  expect(codesOf(build(level))).toEqual(['E_PARAM_REF']);
+  expect(codesOf(build(chain(level, heard)))).toEqual(['E_MOD_CYCLE']);
+});
+
+test('an envelope hears the MIDI input', () => {
+  const level = gain({ id: 'level', db: modulate(-60, envelope({ id: 'env' }), 0.5) });
+  const { graph, problems } = build(level, { kind: 'instrument' });
+  expect(problems).toEqual([]);
+  expect(edgesOf(graph.graph)).toContain('input_midi:midiOut > env:midiIn');
+  expect(codesOf(build(level))).toContain('E_BUS');
+});
+
+test('steps become numbered settings, and a source sends its value only when asked', () => {
+  const steps = stepSequencer({ id: 'seq', steps: [0, 0.5, -1], stream: 'position' });
+  const { graph, problems } = build(gain({ id: 'level', db: modulate(-6, steps, 0.1) }));
+  expect(problems).toEqual([]);
+  expect(graph.graph.nodes.find(({ id }) => id === 'seq')!.settings).toEqual({
+    steps: { const: 3 },
+    step1: { const: 0 },
+    step2: { const: 0.5 },
+    step3: { const: -1 },
+  });
+  expect(graph.streams).toEqual([{ id: 'position', node: 'seq', kind: 'modValue' }]);
+  expect(build(gain({ id: 'level', db: modulate(-6, lfo({ id: 'slow' }), 0.1) })).graph.streams).toEqual([]);
+});
+
+test('mistakes in a modulation give the codes of the engine', () => {
+  const slow = lfo({ id: 'slow' });
+  const time = parameter({ min: 1, max: 10, defaultValue: 5, unit: 'ms' });
+  expect(codesOf(build(gain({ db: modulate(-6, slow, 1.5) })))).toEqual(['E_RANGE']);
+  expect(codesOf(build(gain({ db: modulate(-6, slow, 'missing') })))).toEqual(['E_PARAM_REF']);
+  expect(codesOf(build(gain({ db: modulate(-6, slow, 'time') }), { parameters: { time } }))).toEqual(['E_UNIT']);
+  expect(codesOf(build(gain({ db: modulate(-6, gain({ id: 'no' }), 0.1) })))).toEqual(['E_PARAM_REF']);
+  // The modulation can bring the delay down to nothing.
+  const loop = (amount: number) => feedback(comb({ delay: modulate(50, slow, amount) }));
+  expect(codesOf(build(loop(1)))).toEqual(['E_FEEDBACK_DELAY']);
+  expect(codesOf(build(loop(0.001)))).toEqual([]);
+});
+
+test('the engine finds the same mistakes in modulations at the same places', () => {
+  const slow = lfo({ id: 'slow' });
+  const heard = envelopeFollower({ id: 'heard' });
+  const level = (source: Node, amount: number | string = 0.1) =>
+    gain({ id: 'level', db: modulate(modulate(-6, slow, 0.1), source, amount) });
+  const loop = (base: number, amount: number) =>
+    feedback(comb({ id: 'echo', delay: modulate(base, slow, amount) }), { id: 'loop' });
+  const parameters = {
+    depth: parameter({ min: -1, max: 1, defaultValue: 0.5 }),
+    time: parameter({ min: 1, max: 10, defaultValue: 5, unit: 'ms' }),
+  };
+  const cases: [Node, string[]][] = [
+    [level(macro({ id: 'hand' }), 'depth'), []],
+    [level(stepSequencer({ id: 'seq', steps: [0, 0.5, -1], stream: 'position' })), []],
+    [chain(heard, level(heard)), []],
+    [oversample(2, level(slow), { id: 'os' }), []],
+    [loop(50, 0.1), []],
+    [loop(1, 0.5), ['E_FEEDBACK_DELAY']],
+    [level(slow, 1.5), ['E_RANGE']],
+    [level(slow, 'missing'), ['E_PARAM_REF']],
+    [level(slow, 'time'), ['E_UNIT']],
+    [level(heard), ['E_PARAM_REF']],
+    [level(gain({ id: 'no' })), ['E_PARAM_REF']],
+    [chain(level(heard), heard), ['E_MOD_CYCLE']],
+    [chain(oversample(2, heard, { id: 'os' }), level(heard)), ['E_PARAM_REF']],
+    [chain(oversample(2, level(heard), { id: 'os' }), heard), ['E_MOD_CYCLE']],
+  ];
+  const [graphFile, jobFile] = [join(folder, 'graph.json'), join(folder, 'job.json')];
+  const input = { signal: 'sine', seconds: 0.01 };
+  writeFileSync(jobFile, JSON.stringify({ graph: graphFile, output: join(folder, 'out.wav'), input }));
+  for (const [processor, codes] of cases) {
+    const { graph, problems } = build(processor, { parameters });
+    writeFileSync(graphFile, serializeGraph(graph));
+    const { stdout } = spawnSync(runnerFile, [jobFile], { encoding: 'utf8' });
+    const { errors = [] } = JSON.parse(stdout) as { errors?: { code: string; path: string }[] };
+    const places = (list: { code: string; path: string }[]) => list.map(({ code, path }) => `${code} ${path}`);
+    expect(codesOf({ problems })).toEqual(codes);
+    expect(places(problems)).toEqual(places(errors));
+  }
 });
 
 test('mistakes in a declaration give the codes of the engine', () => {

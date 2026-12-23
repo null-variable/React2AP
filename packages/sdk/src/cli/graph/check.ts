@@ -522,11 +522,46 @@ class Checker {
       else this.checkResourceUse(value[form], at);
     } else if (Object.hasOwn(value, 'mod')) {
       if (spec.latency) this.fail('E_LATENCY_PARAM', path, `${name} cannot be modulated`);
-      else if (this.accepts('mod', path, name, spec))
-        this.fail('E_PARAM_REF', `${path}.mod`, 'No such source: the catalog has no modulation blocks yet');
+      else if (this.accepts('mod', path, name, spec)) this.checkModulation(value, path, name, spec, count);
     } else {
       this.fail('E_SCHEMA', path, 'Expected const, param, beats, mod or resource');
     }
+  }
+
+  // Whether the sources exist is checked with the connections.
+  private checkModulation(value: Fields, path: string, name: string, spec: SettingSpec, count: number): void {
+    const { mod, base } = value;
+    if (Array.isArray(mod)) {
+      if (!this.hasFields(value, path, ['mod', 'base'])) return;
+      if (mod.length === 0) this.fail('E_SCHEMA', `${path}.mod`, 'Expected at least one source');
+      this.forEachItem(mod, `${path}.mod`, (item, at) => {
+        if (!this.hasFields(item, at, ['source', 'amount'])) return;
+        this.readIdentifier(item['source'], `${at}.source`);
+        this.checkAmount(item['amount'], `${at}.amount`);
+      });
+    } else {
+      if (!this.hasFields(value, path, ['mod', 'amount', 'base'])) return;
+      this.readIdentifier(mod, `${path}.mod`);
+      this.checkAmount(value['amount'], `${path}.amount`);
+    }
+    if (isObject(base) && (Object.hasOwn(base, 'mod') || Object.hasOwn(base, 'resource')))
+      return this.fail('E_SCHEMA', `${path}.base`, 'Expected const, param or beats');
+    this.readSetting(base, `${path}.base`, name, spec, count);
+  }
+
+  private checkAmount(value: unknown, path: string): void {
+    if (!isObject(value)) {
+      const amount = this.readNumber(value, path) ?? 0;
+      if (Math.abs(amount) > 1) this.fail('E_RANGE', path, 'The amount must be from -1 to 1');
+      return;
+    }
+    if (!this.hasFields(value, path, ['param'])) return;
+    const id = this.readIdentifier(value['param'], `${path}.param`);
+    if (id === undefined) return;
+    const parameter = this.parameters.get(id);
+    if (!parameter) this.fail('E_PARAM_REF', `${path}.param`, `No such parameter: ${id}`);
+    else if (parameter['type'] !== 'float' || parameter['unit'] != null)
+      this.fail('E_UNIT', `${path}.param`, 'An amount needs a float parameter without a unit');
   }
 
   private accepts(form: SettingForm | 'mod', path: string, name: string, spec: SettingSpec): boolean {

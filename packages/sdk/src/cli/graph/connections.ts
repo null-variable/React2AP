@@ -1,6 +1,14 @@
 // The same rules, codes and paths as the engine's src/engine/graph_check.cpp. Change both together.
-import { isOutputPort, lookUp, streamKind, type Catalog, type PortKind } from './catalog.ts';
-import type { Edge, Graph, GraphNode, Problem, Scope } from './graph.ts';
+import { isOutputPort, lookUp, streamKind, type Catalog, type PortKind, type SettingSpec } from './catalog.ts';
+import {
+  modSources,
+  type Edge,
+  type Graph,
+  type GraphNode,
+  type Problem,
+  type Scope,
+  type SettingValue,
+} from './graph.ts';
 
 export const maxGraphNodes = 4096;
 const maxSubgraphDepth = 4;
@@ -22,6 +30,7 @@ export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
 
   for (const { scope, path, inSubgraph } of scopes) checkScope(scope, path, inSubgraph);
   checkNesting();
+  checkModulation();
   for (const { scope, path } of scopes) checkFeedback(scope, path);
   checkStreams();
   return problems;
@@ -83,7 +92,7 @@ export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
     const measure = (nodes: GraphNode[], path: string) => {
       const total = { depth: 0, nodes: nodes.length };
       nodes.forEach((node, index) => {
-        if (node.type !== 'oversample' && node.type !== 'feedback') return;
+        if (!usesSubgraph(node)) return;
         const id = String(findConst(node, 'subgraph'));
         const found = subgraphs.findIndex((subgraph) => subgraph.id === id);
         if (found < 0)
@@ -124,25 +133,112 @@ export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
       fail('E_SCHEMA', 'graph', 'More than 4096 nodes once every subgraph is copied into place');
   }
 
+  // ---- Modulation
+
+  // The sources that a subgraph takes from the graphs around it.
+  function outerSources(id: string, known: Map<string, Set<string>>): Set<string> {
+    const done = known.get(id);
+    if (done) return done;
+    const names = new Set<string>();
+    known.set(id, names); // A subgraph inside itself is reported elsewhere.
+    const nodes = subgraphs.find((subgraph) => subgraph.id === id)?.nodes ?? [];
+    for (const node of nodes) {
+      for (const setting of Object.values(node.settings))
+        for (const { source } of modSources(setting)) names.add(source);
+      if (usesSubgraph(node)) for (const name of outerSources(String(findConst(node, 'subgraph')), known)) names.add(name);
+    }
+    for (const node of nodes) names.delete(node.id);
+    return names;
+  }
+
+  function checkModulation(): void {
+    // For every scope its nodes, and the scopes that hold a copy of it.
+    const isSource = scopes.map(
+      ({ scope }) => new Map(scope.nodes.map(({ id, type }) => [id, catalog.blocks[type]!.modSource !== undefined])),
+    );
+    const users = scopes.map(() => new Set<number>());
+    scopes.forEach(({ scope }, index) => {
+      for (const node of scope.nodes) {
+        if (!usesSubgraph(node)) continue;
+        const found = subgraphs.findIndex(({ id }) => id === findConst(node, 'subgraph'));
+        if (found >= 0) users[found + 1]!.add(index); // The top-level graph comes first.
+      }
+    });
+    // Whether every copy of the scope finds the source in itself or around it.
+    const isInReach = (from: number, id: string): boolean => {
+      const seen = new Set([from]);
+      for (const scope of seen) {
+        const found = isSource[scope]!.get(id);
+        if (found === true) continue;
+        if (found === false || users[scope]!.size === 0) return false;
+        for (const user of users[scope]!) seen.add(user);
+      }
+      return true;
+    };
+
+    const known = new Map<string, Set<string>>();
+    scopes.forEach(({ scope: { nodes, edges }, path }, scope) => {
+      const links = [...edges];
+      nodes.forEach((node, index) => {
+        const link = (source: string) => links.push({ from: `${source}:`, to: `${node.id}:` });
+        for (const [name, setting] of Object.entries(node.settings)) {
+          const sources = modSources(setting);
+          sources.forEach(({ source }, position) => {
+            link(source);
+            if (isInReach(scope, source)) return;
+            const at = `${path}.nodes[${index}].settings.${name}.mod`;
+            fail(
+              'E_PARAM_REF',
+              sources.length > 1 ? `${at}[${position}].source` : at,
+              `No such modulation source in this graph or around it: ${source}`,
+            );
+          });
+        }
+        if (usesSubgraph(node)) outerSources(String(findConst(node, 'subgraph')), known).forEach(link);
+      });
+      if (links.length > edges.length && !hasCycle(nodes, edges) && hasCycle(nodes, links))
+        fail('E_MOD_CYCLE', path, 'A modulation source depends on what it modulates');
+    });
+  }
+
+  // The furthest the sources can move the setting, as a share of its range.
+  function largestAmount(setting: SettingValue): number {
+    let sum = 0;
+    for (const { amount } of modSources(setting)) {
+      if (typeof amount === 'number') {
+        sum += Math.abs(amount);
+        continue;
+      }
+      const parameter = graph.parameters.find(({ id }) => id === amount.param);
+      if (parameter && 'min' in parameter)
+        sum += Math.min(Math.max(Math.abs(parameter.min), Math.abs(parameter.max)), 1);
+    }
+    return sum;
+  }
+
   // ---- Feedback
 
   // The shortest delay the setting can take, in samples at the lowest sample rate.
   function shortestDelay(node: GraphNode, name: string): number {
     const spec = catalog.blocks[node.type]!.settings[name]!;
     const setting = lookUp(node.settings, name);
+    const smallest = (source: SettingValue): number => {
+      if ('const' in source) return Number(source.const);
+      const parameter = 'param' in source && graph.parameters.find(({ id }) => id === source.param);
+      // Beats have no lower limit.
+      if (!parameter || !('min' in parameter)) return spec.min ?? 0;
+      // The engine clamps parameters to the setting's range.
+      return Math.max(parameter.unit === 's' ? parameter.min * 1000 : parameter.min, spec.min ?? 0);
+    };
     let value = Number(spec.default);
-    let unit = spec.unit;
     if (setting) {
       // Even 1/64t lasts longer than one step at any tempo a host offers.
       if ('beats' in setting) return feedbackStepSamples;
-      if ('const' in setting) value = Number(setting.const);
-      if ('param' in setting) {
-        const parameter = graph.parameters.find(({ id }) => id === setting.param);
-        if (parameter && 'min' in parameter) ({ min: value, unit } = parameter);
-      }
+      value =
+        'mod' in setting
+          ? fromShare(spec, toShare(spec, smallest(setting.base)) - largestAmount(setting))
+          : smallest(setting);
     }
-    if (unit === 's') value *= 1000;
-    value = Math.max(value, spec.min ?? 0); // The engine clamps parameters to the setting's range.
     return spec.unit === 'samples' ? value : (value * lowestSampleRate) / 1000;
   }
 
@@ -185,7 +281,10 @@ export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
       const at = `streams[${index}]`;
       const node = nodes.get(stream.node);
       if (!node) return fail('E_PARAM_REF', `${at}.node`, `No such node: ${stream.node}`);
-      if (streamKind(node.type) !== stream.kind)
+      const block = catalog.blocks[node.type]!;
+      // Meters and correlation can send their value as a source too.
+      const isValue = stream.kind === 'modValue' && block.modSource !== undefined;
+      if (!isValue && streamKind(node.type, block) !== stream.kind)
         return fail('E_SCHEMA', `${at}.kind`, `${node.type} does not produce this kind of stream`);
       if (stream.kind !== 'spectrum') return;
       // A parameter may pick the size, and then the default counts.
@@ -204,6 +303,22 @@ export function splitEnd(end: string): [node: string, port: string] {
 function findConst(node: GraphNode, name: string) {
   const setting = lookUp(node.settings, name);
   return setting && 'const' in setting ? setting.const : undefined;
+}
+
+function usesSubgraph({ type }: GraphNode): boolean {
+  return type === 'oversample' || type === 'feedback';
+}
+
+// Where a value lies in the setting's range, from 0 to 1 on its scale.
+function toShare({ min = 0, max = 1, scale }: SettingSpec, value: number): number {
+  const inside = Math.min(Math.max(value, min), max);
+  return scale?.kind === 'log' ? Math.log(inside / min) / Math.log(max / min) : (inside - min) / (max - min);
+}
+
+function fromShare({ min = 0, max = 1, scale }: SettingSpec, share: number): number {
+  if (share <= 0) return min;
+  if (share >= 1) return max;
+  return scale?.kind === 'log' ? min * (max / min) ** share : min + (max - min) * share;
 }
 
 function targetsByNode(edges: Edge[]): Map<string, string[]> {

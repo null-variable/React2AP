@@ -12,17 +12,19 @@ import type {
 import { isAnalysisBlock, lookUp, streamKind, type Catalog, type SettingSpec } from './catalog.ts';
 import { checkGraph, makeAuType } from './check.ts';
 import { splitEnd } from './connections.ts';
-import type {
-  Bus,
-  Graph,
-  GraphNode,
-  Parameter,
-  ParameterScale,
-  PluginInfo,
-  Problem,
-  Scope,
-  SettingValue,
-  Stream,
+import {
+  modSources,
+  type Bus,
+  type Graph,
+  type GraphNode,
+  type ModSource,
+  type Parameter,
+  type ParameterScale,
+  type PluginInfo,
+  type Problem,
+  type Scope,
+  type SettingValue,
+  type Stream,
 } from './graph.ts';
 import { makeClassId, makePluginCode } from './identifiers.ts';
 import { assignHostIds, type Lock } from './lock.ts';
@@ -57,10 +59,14 @@ class Compiler {
   private readonly problems: Problem[] = [];
   private readonly warnings: string[] = [];
   private readonly buses: Bus[];
+  private readonly top: Scope = { nodes: [], edges: [] };
   private readonly subgraphs: Graph['subgraphs'] = [];
   private readonly streams: Stream[] = [];
   private readonly counts = new Map<string, number>();
   private readonly numberedIds = new Set<string>();
+  /** The ids of nodes that are placed, or that a setting names as its source. */
+  private readonly ids = new Map<Node, string>();
+  private readonly placed = new Set<Node>();
   /** Nodes that send data to the screen, or whose subgraph does. */
   private readonly observed = new Set<string>();
   private readonly declared = new Map<GraphNode, FlatNode>();
@@ -237,7 +243,7 @@ class Compiler {
   // ---- Scopes
 
   private makeTopScope(): Scope {
-    const scope: Scope = { nodes: [], edges: [] };
+    const scope = this.top;
     const makeBusNode = (bus: Bus): GraphNode => {
       const type = bus.direction === 'in' ? 'busIn' : 'busOut';
       const id = `${bus.direction === 'in' ? 'input' : 'output'}_${bus.id}`;
@@ -247,9 +253,7 @@ class Compiler {
 
     // The processor of a MIDI plugin carries MIDI, that of every other plugin audio.
     const kind = this.declaration.kind === 'midi' ? 'midi' : 'audio';
-    const findMain = (direction: Bus['direction']) =>
-      this.buses.find((bus) => bus.direction === direction && bus.kind === kind && bus.main);
-    const [input, output] = [findMain('in'), findMain('out')];
+    const [input, output] = [this.findMainBus('in', kind), this.findMainBus('out', kind)];
     const sources = input ? [`input_${input.id}:${kind === 'midi' ? 'midiOut' : 'out'}`] : [];
     const results = this.place(this.declaration.processor, sources, scope, false);
     if (output) connect(scope, results, `output_${output.id}:${kind === 'midi' ? 'midiIn' : 'in'}`);
@@ -259,9 +263,25 @@ class Compiler {
     return scope;
   }
 
-  // Drops the nodes that neither reach an output nor send data to the screen.
+  private findMainBus(direction: Bus['direction'], kind: Bus['kind']): Bus | undefined {
+    return this.buses.find((bus) => bus.direction === direction && bus.kind === kind && bus.main);
+  }
+
+  /** The modulation sources of a node and of the subgraph it runs. */
+  private sourcesOf({ settings }: GraphNode): string[] {
+    const own = Object.values(settings).flatMap((setting) => modSources(setting).map(({ source }) => source));
+    const inner = this.findSubgraph(settings)?.nodes ?? [];
+    return [...own, ...inner.flatMap((node) => this.sourcesOf(node))];
+  }
+
+  private findSubgraph(settings: GraphNode['settings']): Graph['subgraphs'][number] | undefined {
+    const setting = lookUp(settings, 'subgraph');
+    return setting && 'const' in setting ? this.subgraphs.find(({ id }) => id === setting.const) : undefined;
+  }
+
+  // Drops the nodes that neither reach an output, nor modulate a setting, nor send data to the screen.
   private removeUnused(scope: Scope): void {
-    const sources = new Map<string, string[]>();
+    const sources = new Map(scope.nodes.map((node) => [node.id, this.sourcesOf(node)]));
     for (const { from, to } of scope.edges) {
       const [target] = splitEnd(to);
       sources.set(target, [...(sources.get(target) ?? []), splitEnd(from)[0]]);
@@ -282,9 +302,7 @@ class Compiler {
     const used = new Set<string>();
     const visit = ({ nodes }: Scope) => {
       for (const { settings } of nodes) {
-        const setting = lookUp(settings, 'subgraph');
-        const subgraph =
-          setting && 'const' in setting ? this.subgraphs.find(({ id }) => id === setting.const) : undefined;
+        const subgraph = this.findSubgraph(settings);
         if (!subgraph || used.has(subgraph.id)) continue;
         used.add(subgraph.id);
         visit(subgraph);
@@ -324,19 +342,42 @@ class Compiler {
   }
 
   private placeBlock(node: BlockNode, sources: string[], scope: Scope, inSubgraph: boolean): string[] {
-    const id = this.makeId(node);
+    const id = this.placeId(node);
     const sidechain = node.sidechain && this.place(node.sidechain, sources, scope, inSubgraph);
-    const made = this.addNode(node, id, scope, node.settings);
-    made.version = node.version ?? made.version;
-    if (node.bypass !== undefined) made.bypass = makeSetting(node.bypass, undefined);
+    this.addBlock(node, id, scope);
     connect(scope, sources, `${id}:in`);
     if (sidechain) connect(scope, sidechain, `${id}:sidechain`);
-    this.addStream(node, made);
     return [`${id}:out`];
   }
 
+  /**
+   * Returns the id of a modulation source. Sources that hear no audio have no place in the connections, so they go
+   * into the top-level graph, where every subgraph can use them. The others are placed by the declaration.
+   */
+  private useSource(node: Node): string {
+    const id = this.findId(node);
+    if (node.kind !== 'block' || this.placed.has(node)) return id;
+    const block = lookUp(this.catalog.blocks, node.type);
+    if (!block?.modSource || Object.hasOwn(block.ports, 'in')) return id;
+    this.placed.add(node);
+    this.addBlock(node, id, this.top);
+    if (Object.hasOwn(block.ports, 'midiIn')) {
+      const bus = this.findMainBus('in', 'midi');
+      if (bus) connect(this.top, [`input_${bus.id}:midiOut`], `${id}:midiIn`);
+      else this.fail('E_BUS', 'buses', `${node.type}() needs a MIDI input bus`);
+    }
+    return id;
+  }
+
+  private addBlock(node: BlockNode, id: string, scope: Scope): void {
+    const made = this.addNode(node, id, scope, node.settings);
+    made.version = node.version ?? made.version;
+    if (node.bypass !== undefined) made.bypass = this.makeSetting(node.bypass, undefined);
+    this.addStream(node, made);
+  }
+
   private placeBranches(node: BranchNode, sources: string[], scope: Scope, inSubgraph: boolean): string[] {
-    const id = this.makeId(node);
+    const id = this.placeId(node);
     if (node.type === 'crossover') {
       this.addNode(node, id, scope, node.settings);
       connect(scope, sources, `${id}:in`);
@@ -350,7 +391,7 @@ class Compiler {
   }
 
   private placeNested(node: NestedNode, sources: string[], scope: Scope): string[] {
-    const id = this.makeId(node);
+    const id = this.placeId(node);
     this.addNode(node, id, scope, node.settings).settings['subgraph'] = { const: id };
     connect(scope, sources, `${id}:in`);
 
@@ -366,7 +407,7 @@ class Compiler {
     const { type } = source;
     const settings: Record<string, SettingValue> = {};
     for (const [name, input] of Object.entries(inputs))
-      if (input !== undefined) settings[name] = makeSetting(input, this.findSetting(type, name));
+      if (input !== undefined) settings[name] = this.makeSetting(input, this.findSetting(type, name));
     const node: GraphNode = { id, type, version: this.pickVersion(id, type), bypass: null, settings };
     scope.nodes.push(node);
     this.declared.set(node, source);
@@ -374,7 +415,7 @@ class Compiler {
   }
 
   private addStream({ type, stream }: BlockNode, { id, settings }: GraphNode): void {
-    const kind = streamKind(type);
+    const kind = streamKind(type, lookUp(this.catalog.blocks, type));
     if (!kind || (stream === undefined && !isAnalysisBlock(type))) return;
     this.observed.add(id);
     const made: Stream = { id: stream ?? id, node: id, kind };
@@ -385,7 +426,46 @@ class Compiler {
     this.streams.push(made);
   }
 
-  private makeId({ id, type }: FlatNode): string {
+  private makeSetting(input: SettingInput, spec: SettingSpec | undefined): SettingValue {
+    if (typeof input === 'string') return spec?.options?.includes(input) ? { const: input } : { param: input };
+    if (typeof input !== 'object' || !('ref' in input)) return { const: input };
+    switch (input.ref) {
+      case 'param':
+        return { param: input.id };
+      case 'beats':
+        return { beats: input.length };
+      case 'resource':
+        return { resource: input.id };
+      case 'mod': {
+        const { amount } = input;
+        const base = this.makeSetting(input.base, spec);
+        const added: ModSource = {
+          source: this.useSource(input.source),
+          amount: typeof amount === 'string' ? { param: amount } : amount,
+        };
+        if ('mod' in base) return { mod: [...modSources(base), added], base: base.base };
+        return { mod: added.source, amount: added.amount, base };
+      }
+    }
+  }
+
+  private findId(node: Node): string {
+    let id = this.ids.get(node);
+    if (id === undefined) {
+      id = this.makeId('type' in node ? node : { id: undefined, type: node.kind });
+      this.ids.set(node, id);
+    }
+    return id;
+  }
+
+  // A node that is placed again is another node with the same settings.
+  private placeId(node: FlatNode): string {
+    if (this.placed.has(node)) return this.makeId(node);
+    this.placed.add(node);
+    return this.findId(node);
+  }
+
+  private makeId({ id, type }: { id?: string | undefined; type: string }): string {
     if (id !== undefined) {
       if (/^(input|output)/.test(id))
         this.fail('E_SCHEMA', 'graph.nodes', `Node ids that start with input or output are reserved: ${id}`);
@@ -413,19 +493,6 @@ class Compiler {
 
 function connect(scope: Scope, sources: string[], to: string): void {
   for (const from of sources) scope.edges.push({ from, to });
-}
-
-function makeSetting(input: SettingInput, spec: SettingSpec | undefined): SettingValue {
-  if (typeof input === 'string') return spec?.options?.includes(input) ? { const: input } : { param: input };
-  if (typeof input !== 'object' || !('ref' in input)) return { const: input };
-  switch (input.ref) {
-    case 'param':
-      return { param: input.id };
-    case 'beats':
-      return { beats: input.length };
-    case 'resource':
-      return { resource: input.id };
-  }
 }
 
 function defaultBuses(kind: PluginDeclaration['kind']): BusDeclaration[] {

@@ -71,11 +71,21 @@ export type Parameter = ParameterFields &
     | { type: 'choice'; options: readonly string[]; default: string }
   );
 
+/** From -1 to 1, as a share of the setting's range. */
+export type ModAmount = number | { param: string };
+
+export interface ModSource {
+  source: string;
+  amount: ModAmount;
+}
+
 export type SettingValue =
   | { const: number | boolean | string | readonly number[] }
   | { param: string }
   | { beats: string }
-  | { resource: string };
+  | { resource: string }
+  | { mod: string; amount: ModAmount; base: SettingValue }
+  | { mod: ModSource[]; base: SettingValue };
 
 export interface GraphNode {
   id: string;
@@ -83,6 +93,12 @@ export interface GraphNode {
   version: number;
   bypass: SettingValue | null;
   settings: Record<string, SettingValue>;
+}
+
+/** The modulation sources of a setting. */
+export function modSources(setting: SettingValue): ModSource[] {
+  if (!('mod' in setting)) return [];
+  return 'amount' in setting ? [{ source: setting.mod, amount: setting.amount }] : setting.mod;
 }
 
 /** Both ends are written as `node:port`. */

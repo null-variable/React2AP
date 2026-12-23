@@ -1,6 +1,6 @@
 import type { Node, SettingInput } from '../core/index.ts';
 import { markOrigin } from '../core/origin.ts';
-import type { Setting } from './setting.ts';
+import type { Mod, Setting } from './setting.ts';
 
 /** Connects nodes one after another. An empty chain passes its input on. */
 export function chain(...nodes: Node[]): Node {
@@ -15,7 +15,7 @@ export function parallel(...nodes: Node[]): Node {
 export interface MixOptions {
   id?: string;
   /** The share of the wet signal in %, 100 by default. */
-  amount?: Setting<number>;
+  amount?: Setting<number> | Mod;
   law?: Setting<'linear' | 'equalPower'>;
 }
 
@@ -49,7 +49,7 @@ export function select(index: Setting<number>, ...branches: Node[]): Node {
 export interface FeedbackOptions {
   id?: string;
   /** In %, 50 by default. A negative amount inverts the signal. */
-  amount?: Setting<number>;
+  amount?: Setting<number> | Mod;
   /** Keeps the loop from growing without end. On by default. */
   limit?: Setting<boolean>;
 }

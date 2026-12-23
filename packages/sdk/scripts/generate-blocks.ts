@@ -6,6 +6,7 @@ import {
   type SettingSpec,
   isAnalysisBlock,
   isDynamicsBlock,
+  streamKind,
 } from '../src/cli/graph/catalog.ts';
 import { readContract } from './contracts.ts';
 
@@ -42,7 +43,8 @@ function valueType(spec: SettingSpec): string {
 function settingType(spec: SettingSpec): string {
   const value = valueType(spec);
   if (!spec.accepts.includes('param')) return value;
-  return `Setting<${value}>${spec.accepts.includes('beats') ? ' | Beats' : ''}`;
+  const beats = spec.accepts.includes('beats') ? ' | Beats' : '';
+  return `Setting<${value}>${beats}${spec.accepts.includes('mod') ? ' | Mod' : ''}`;
 }
 
 function describe(spec: SettingSpec): string {
@@ -64,8 +66,12 @@ function writeBlock(name: string, block: BlockSpec): string {
   let text = '';
   let fields = '';
 
-  if (block.countSetting) {
-    if (block.countSetting !== 'bands') throw new Error(`${name}: only blocks with bands can be numbered`);
+  if (block.countSetting === 'steps') {
+    const [steps, step] = [block.settings['steps']!, block.settings['step1']!];
+    fields += `  /** ${steps.min} to ${steps.max} steps, each ${step.min} to ${step.max} ${step.unit}. */\n`;
+    fields += `  steps?: readonly (${settingType(step)})[];\n`;
+  } else if (block.countSetting) {
+    if (block.countSetting !== 'bands') throw new Error(`${name}: only bands and steps can be numbered`);
     text += `export interface ${title}Band {\n`;
     for (const [setting, spec] of settings)
       if (setting.startsWith('band1') && spec.minCount === 1)
@@ -79,6 +85,8 @@ function writeBlock(name: string, block: BlockSpec): string {
   if (block.ports['sidechain']) fields += '  /** Heard by the detector instead of the input. */\n  sidechain?: Node;\n';
   if (isAnalysisBlock(name))
     fields += '  /** The id under which the screen receives the data. The id of the node by default. */\n  stream?: string;\n';
+  if (streamKind(name, block) === 'modValue')
+    fields += '  /** The id under which the screen receives the value. Without it nothing is sent. */\n  stream?: string;\n';
   if (isDynamicsBlock(name))
     fields += '  /** The id under which the screen receives the gain reduction. */\n  gainReduction?: string;\n';
 
@@ -93,7 +101,7 @@ const blocks = Object.entries(catalog.blocks).filter(([name]) => !structural.has
 const output = `// Generated from the engine's block catalog by scripts/generate-blocks.ts. Do not edit.
 import type { Node } from '../core/index.ts';
 import { type CommonOptions, block } from './block.ts';
-import type { Beats, ResourceRef, Setting } from './setting.ts';
+import type { Beats, Mod, ResourceRef, Setting } from './setting.ts';
 
 ${blocks.map(([name, spec]) => writeBlock(name, spec)).join('\n')}`;
 

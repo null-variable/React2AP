@@ -2,7 +2,14 @@
 export type Reference =
   | { readonly ref: 'param'; readonly id: string }
   | { readonly ref: 'beats'; readonly length: string }
-  | { readonly ref: 'resource'; readonly id: string };
+  | { readonly ref: 'resource'; readonly id: string }
+  | {
+      readonly ref: 'mod';
+      readonly base: SettingInput;
+      readonly source: Node;
+      /** A share of the setting's range, or the id of the parameter that holds it. */
+      readonly amount: number | string;
+    };
 
 /** A plain string is a parameter id, unless the setting has an option of that name. */
 export type SettingInput = number | boolean | string | readonly number[] | Reference;

@@ -15,6 +15,8 @@ export interface BlockSpec {
   /** The setting that decides how many numbered settings and ports there are. */
   countSetting?: string;
   portMinCounts?: Record<string, number>;
+  /** The range of a modulation source: 0 to 1, or -1 to 1. Missing when the block is none. */
+  modSource?: 'unipolar' | 'bipolar';
 }
 
 export interface SettingSpec {
@@ -23,6 +25,7 @@ export interface SettingSpec {
   unit?: string | null;
   min?: number;
   max?: number;
+  scale?: { kind: 'linear' | 'log' };
   options?: string[];
   /** Null when the engine works it out. Missing when the setting is required. */
   default?: number | boolean | string | number[] | null;
@@ -64,6 +67,6 @@ export function isDynamicsBlock(type: string): boolean {
 }
 
 /** The kind of data a block sends to the screen. Dynamics blocks send their gain reduction. */
-export function streamKind(type: string): StreamKind | undefined {
-  return lookUp(analysisStreams, type) ?? (isDynamicsBlock(type) ? 'meter' : undefined);
+export function streamKind(type: string, block: BlockSpec | undefined): StreamKind | undefined {
+  return lookUp(analysisStreams, type) ?? (isDynamicsBlock(type) ? 'meter' : block?.modSource && 'modValue');
 }
