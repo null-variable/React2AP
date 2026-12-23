@@ -1,7 +1,9 @@
 // The macOS bundles of the engine. plutil and codesign are part of macOS, not of Xcode.
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
-import type { PluginInfo } from './graph/graph.ts';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { Graph, PluginInfo, Problem } from './graph/graph.ts';
+import { checkPresets, presetFolder } from './presets.ts';
 
 export type BundleFormat = 'clap' | 'vst3' | 'au' | 'auv3';
 
@@ -26,10 +28,74 @@ const audioUnitTags: Record<PluginInfo['kind'], string> = {
   midi: 'MIDI',
 };
 
+/** What is wrong with this system. Empty when bundles can be made on it. */
+export const checkPlatform = (): Problem[] =>
+  process.platform === 'darwin'
+    ? []
+    : [{ code: 'E_PLATFORM', path: '', message: `Bundles can only be made on macOS for now, not on ${process.platform}` }];
+
+export interface BundleContents {
+  problems: Problem[];
+  warnings: string[];
+  /** The resources and presets: `from` in the project, `to` in the resources of a bundle. */
+  files: { from: string; to: string }[];
+}
+
+/** Finds the files that a graph needs. Those that are missing are in `files` too. */
+export function findContents(root: string, graph: Graph): BundleContents {
+  const presets = checkPresets(root, graph);
+  const missing = graph.graph.resources.flatMap(({ default: file }, index) =>
+    file === null || existsSync(join(root, file))
+      ? []
+      : [{ code: 'E_RESOURCE', path: `graph.resources[${index}].default`, message: `There is no file ${file}` }],
+  );
+  return {
+    problems: [...missing, ...presets.problems],
+    warnings: presets.warnings,
+    files: [
+      ...graph.graph.resources.flatMap(({ default: file }) => (file === null ? [] : [{ from: file, to: file }])),
+      ...presets.names.map((name) => ({ from: `${presetFolder}/${name}`, to: `presets/${name}` })),
+    ],
+  };
+}
+
+/** Names may have characters that files cannot have. */
+export const bundleName = (plugin: PluginInfo, format: BundleFormat): string =>
+  plugin.name.replace(/[\p{Cc}/\\:*?"<>|]/gu, '_').replace(/^\./, '_') + bundleFormats[format].extension;
+
+export interface BundleParts {
+  root: string;
+  format: BundleFormat;
+  /** The bundle of the engine. */
+  source: string;
+  /** The contents of `graph.json`. */
+  graph: string;
+  files: BundleContents['files'];
+  /** Adds the screen to the resources. */
+  addScreen: (resources: string) => void;
+}
+
+/** Makes the bundle `file` anew. */
+export function makeBundle(file: string, { root, format, source, graph, files, addScreen }: BundleParts): void {
+  // Removed instead of written over, because a host may have the old one loaded.
+  rmSync(file, { recursive: true, force: true });
+  cpSync(source, file, { recursive: true });
+  const resources = join(file, bundleFormats[format].plugin, 'Contents/Resources');
+  mkdirSync(resources, { recursive: true });
+  writeFileSync(join(resources, 'graph.json'), graph);
+  addScreen(resources);
+  for (const { from, to } of files) {
+    mkdirSync(dirname(join(resources, to)), { recursive: true });
+    cpSync(join(root, from), join(resources, to));
+  }
+  describeBundle(file, format, (JSON.parse(graph) as Graph).plugin);
+  signBundle(file, format);
+}
+
 type Properties = Record<string, unknown>;
 
 /** Writes what differs between plugins to the `Info.plist` files of a bundle. */
-export function describeBundle(bundle: string, format: BundleFormat, plugin: PluginInfo): void {
+function describeBundle(bundle: string, format: BundleFormat, plugin: PluginInfo): void {
   // Apple only takes numbers here, so 1.2.0-beta.1 becomes 1.2.0.
   const version = /^\d+\.\d+\.\d+/.exec(plugin.version)![0];
   const describe = (folder: string, id: string, change?: (properties: Properties) => void) => {
@@ -67,7 +133,7 @@ export function describeBundle(bundle: string, format: BundleFormat, plugin: Plu
 }
 
 /** Replaces the signature of the engine, which no longer fits, with one that belongs to nobody. */
-export function signBundle(bundle: string, format: BundleFormat): void {
+function signBundle(bundle: string, format: BundleFormat): void {
   const sign = (folder: string) =>
     // Without its entitlements, the system does not register an extension.
     runTool('codesign', ['--sign', '-', '--force', '--preserve-metadata=entitlements', folder]);

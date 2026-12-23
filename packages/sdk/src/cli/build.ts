@@ -1,14 +1,13 @@
 // Makes the bundles that hosts load: the prebuilt engine with the graph, the screen and the files of a plugin.
 import { availableParallelism } from 'node:os';
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { bundleFormats, describeBundle, signBundle, type BundleFormat } from './bundle.ts';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { bundleFormats, bundleName, checkPlatform, findContents, makeBundle, type BundleFormat } from './bundle.ts';
 import { hashPath, hashValue, readCache, writeCache } from './cache.ts';
 import { makeGraph, type CheckResult } from './check.ts';
 import { findBundle, findEngine } from './engine.ts';
-import type { Graph, Problem } from './graph/graph.ts';
+import type { Graph } from './graph/graph.ts';
 import { serializeLock } from './graph/lock.ts';
-import { checkPresets, presetFolder } from './presets.ts';
 import { lockName } from './project.ts';
 import { buildScreen } from './screen.ts';
 import { runTests, type TestResult } from './test.ts';
@@ -31,25 +30,21 @@ export interface BuildResult extends CheckResult, Partial<Pick<TestResult, 'chec
 }
 
 export async function buildPlugin(root: string, sdkVersion: string, options: BuildOptions): Promise<BuildResult> {
-  if (process.platform !== 'darwin') {
-    const message = `Bundles can only be made on macOS for now, not on ${process.platform}`;
-    return { problems: [{ code: 'E_PLATFORM', path: '', message }], warnings: [], bundles: [] };
-  }
+  const unsupported = checkPlatform();
+  if (unsupported.length > 0) return { problems: unsupported, warnings: [], bundles: [] };
   const made = await makeGraph(root, sdkVersion);
   if (made.graph === undefined) return { ...made.result, bundles: [] };
   const graph = JSON.parse(made.graph) as Graph;
   const engine = findEngine();
   const sources = options.formats.map((format) => ({ format, source: findBundle(engine, bundleFormats[format].source) }));
 
-  const presets = checkPresets(root, graph);
-  const files = graph.graph.resources.flatMap((resource) => resource.default ?? []);
-  const problems = [...findMissing(root, graph), ...presets.problems];
-  let result: Omit<BuildResult, 'bundles'> = { problems, warnings: [...made.result.warnings, ...presets.warnings] };
+  const { problems, warnings, files } = findContents(root, graph);
+  let result: Omit<BuildResult, 'bundles'> = { problems, warnings: [...made.result.warnings, ...warnings] };
   if (problems.length > 0) return { ...result, bundles: [] };
 
   if (!options.skipTests) {
     const tested = await runTests(root, sdkVersion, { update: false, filter: undefined, jobs: availableParallelism() });
-    result = { ...tested, warnings: [...tested.warnings, ...presets.warnings] };
+    result = { ...tested, warnings: [...tested.warnings, ...warnings] };
     if (tested.problems.length > 0) return { ...result, bundles: [] };
   }
 
@@ -67,31 +62,19 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     sdkVersion,
     made.graph,
     graph.plugin.ui ? cache.screen!.output : null,
-    [...files, ...presets.names.map((name) => `${presetFolder}/${name}`)].map((path) => [path, hashPath(join(root, path))]),
+    files.map(({ from }) => [from, hashPath(join(root, from))]),
   ];
   mkdirSync(options.out, { recursive: true });
   const copies = sources.map(({ format, source }) => {
-    const file = join(options.out, fileNameOf(graph.plugin.name) + bundleFormats[format].extension);
+    const file = join(options.out, bundleName(graph.plugin, format));
     const input = hashValue([format, hashPath(source), contents]);
     const last = cache.bundles[file];
     if (last && last.input === input && last.output === hashPath(file))
       return { format, file, unchanged: true, passed: last.passed };
-    rmSync(file, { recursive: true, force: true });
-    cpSync(source, file, { recursive: true });
-    const resources = join(file, bundleFormats[format].plugin, 'Contents/Resources');
-    mkdirSync(resources, { recursive: true });
-    writeFileSync(join(resources, 'graph.json'), made.graph!);
-    if (graph.plugin.ui) cpSync(screen, join(resources, 'ui'), { recursive: true });
-    for (const path of files) {
-      mkdirSync(dirname(join(resources, path)), { recursive: true });
-      cpSync(join(root, path), join(resources, path));
-    }
-    for (const name of presets.names) {
-      mkdirSync(join(resources, 'presets'), { recursive: true });
-      cpSync(join(root, presetFolder, name), join(resources, 'presets', name));
-    }
-    describeBundle(file, format, graph.plugin);
-    signBundle(file, format);
+    const addScreen = (resources: string) => {
+      if (graph.plugin.ui) cpSync(screen, join(resources, 'ui'), { recursive: true });
+    };
+    makeBundle(file, { root, format, source, graph: made.graph!, files, addScreen });
     cache.bundles[file] = { input, output: hashPath(file)!, passed: false };
     return { format, file, unchanged: false, passed: false };
   });
@@ -116,14 +99,3 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     bundles: validated.map(({ format, file, unchanged, validation }) => ({ format, file, unchanged, validation })),
   };
 }
-
-function findMissing(root: string, graph: Graph): Problem[] {
-  return graph.graph.resources.flatMap(({ default: file }, index) =>
-    file === null || existsSync(join(root, file))
-      ? []
-      : [{ code: 'E_RESOURCE', path: `graph.resources[${index}].default`, message: `There is no file ${file}` }],
-  );
-}
-
-/** Names may have characters that files cannot have. */
-const fileNameOf = (name: string) => name.replace(/[\p{Cc}/\\:*?"<>|]/gu, '_').replace(/^\./, '_');

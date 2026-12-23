@@ -3,6 +3,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import type { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { coreFolder, readContract, runnerFile } from '../scripts/contracts.ts';
@@ -467,6 +468,19 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     });
   });
 
+  /** Gives the next line of JSON on each call. */
+  const readResults = (stream: Readable) => {
+    let output = '';
+    stream.setEncoding('utf8').on('data', (text: string) => (output += text));
+    return async () => {
+      for (const end = performance.now() + 10_000; !output.includes('\n'); await Bun.sleep(10))
+        if (performance.now() > end) throw new Error('The server says nothing');
+      const line = output.slice(0, output.indexOf('\n'));
+      output = output.slice(line.length + 1);
+      return JSON.parse(line);
+    };
+  };
+
   test('dev --mock serves the screen and follows the declaration', async () => {
     const processor = `gain({ id: 'out', db: 'level' })`;
     const folder = makeProject({ 'plugin.config.ts': config(processor) });
@@ -475,15 +489,7 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     const env = { ...process.env, REACT2AP_ENGINE: coreFolder };
     const server = spawn(runtime, [command, 'dev', '--mock', '--json'], { cwd: folder, env, stdio: ['ignore', 'pipe', 'ignore'] });
     try {
-      let output = '';
-      server.stdout.setEncoding('utf8').on('data', (text: string) => (output += text));
-      const nextResult = async () => {
-        for (const end = performance.now() + 10_000; !output.includes('\n'); await Bun.sleep(10))
-          if (performance.now() > end) throw new Error('The server says nothing');
-        const line = output.slice(0, output.indexOf('\n'));
-        output = output.slice(line.length + 1);
-        return JSON.parse(line);
-      };
+      const nextResult = readResults(server.stdout);
       const { ok, url } = await nextResult();
       expect(ok).toBe(true);
 
@@ -525,6 +531,9 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
       server.kill();
     }
     expect(run(folder, ['dev']).status).toBe(2);
+    expect(run(folder, ['dev', '--mock', '--format', 'clap']).status).toBe(2);
+    expect(run(folder, ['dev', '--format', 'clap,vst3']).status).toBe(2);
+    expect(run(folder, ['dev', '--format', 'auv3']).status).toBe(2);
     expect(run(folder, ['dev', '--mock', '--port', '70000']).status).toBe(2);
   }, 30_000);
 
@@ -532,15 +541,71 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     const { status, stdout } = run(makeProject({ 'plugin.config.ts': config(`gain({ id: 'a' })`) }), ['build', '--json']);
     expect(status).toBe(1);
     expect(JSON.parse(stdout)).toMatchObject({ problems: [{ code: 'E_PLATFORM' }], bundles: [] });
+    expect(run(makeProject({}), ['dev', '--format', 'clap']).status).toBe(1);
   });
 
-  // Needs all of the engine: `cmake --build --preset release` in its checkout.
-  test.if(process.platform === 'darwin')('build makes signed bundles', () => {
+  // All of the engine, which needs `cmake --build --preset release` in its checkout.
+  const linkEngine = () => {
     const engine = makeProject({});
     mkdirSync(join(engine, 'bin'));
     symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
     symlinkSync(join(coreFolder, 'build/release'), join(engine, 'plugins'), 'dir');
     copyFileSync(runnerFile, join(engine, 'bin/react2ap_runner'));
+    return engine;
+  };
+
+  test.if(process.platform === 'darwin')('dev --format keeps a bundle for a DAW up to date', async () => {
+    const declare = (max: number, name = 'Test') =>
+      config(`gain({ id: 'out', db: 'level' })`, max)
+        .replace(`name: 'Test'`, `name: '${name}'`)
+        .replace(`version: '1.0.0'`, `version: '1.0.0', ui: { width: 640, height: 400 }`);
+    const folder = makeProject({ 'plugin.config.ts': declare(12) });
+    mkdirSync(join(folder, 'src'));
+    writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
+    const env = { ...process.env, REACT2AP_ENGINE: linkEngine() };
+    const args = [command, 'dev', '--format', 'clap', '--json'];
+    const server = spawn(runtime, args, { cwd: folder, env, stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      const nextResult = readResults(server.stdout);
+      const { ok, url, bundle } = await nextResult();
+      expect(ok).toBe(true);
+      expect(bundle).toEndWith('.react2ap/dev/clap/Test.clap');
+      const read = (file: string, name: string) => readFileSync(join(file, 'Contents/Resources', name), 'utf8');
+      expect(JSON.parse(read(bundle, 'dev.json'))).toEqual({ url });
+      expect(existsSync(join(bundle, 'Contents/Resources/ui'))).toBe(false);
+      expect(spawnSync('codesign', ['--verify', '--deep', '--strict', bundle]).status).toBe(0);
+      // The page talks to the real engine.
+      const html = await (await fetch(url, { headers: { accept: 'text/html' } })).text();
+      expect(html).toContain('/src/main.tsx');
+      expect(html).not.toContain('mock');
+
+      const change = (text: string) => {
+        writeFileSync(join(folder, 'plugin.config.ts'), text);
+        return nextResult();
+      };
+      const before = read(bundle, 'graph.json');
+      expect(await change(declare(6))).toMatchObject({ ok: true, url, bundle });
+      const after = read(bundle, 'graph.json');
+      expect(after).not.toBe(before);
+      expect(await change(declare(-30))).toMatchObject({ ok: false, problems: [{ code: 'E_RANGE' }] });
+      expect(read(bundle, 'graph.json')).toBe(after);
+
+      const renamed = await change(declare(6, 'Other'));
+      expect(renamed.bundle).toEndWith('Other.clap');
+      expect(existsSync(bundle)).toBe(false);
+
+      const withoutScreen = await change(declare(6, 'Other').replace(', ui: { width: 640, height: 400 }', ''));
+      expect(withoutScreen.ok).toBe(true);
+      expect(withoutScreen.url).toBeUndefined();
+      expect(existsSync(join(withoutScreen.bundle, 'Contents/Resources/dev.json'))).toBe(false);
+      expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(false);
+    } finally {
+      server.kill();
+    }
+  }, 60_000);
+
+  test.if(process.platform === 'darwin')('build makes signed bundles', () => {
+    const engine = linkEngine();
     const declaration = config(`gain({ id: 'out', db: 'level' })`)
       .replace(`name: 'Test'`, `name: 'A/B'`)
       .replace(`version: '1.0.0'`, `version: '1.2.3-beta.1', pluginCode: 'Bld1', ui: { width: 640, height: 400 }`);

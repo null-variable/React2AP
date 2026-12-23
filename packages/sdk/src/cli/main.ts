@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { buildPlugin, type BuildResult } from './build.ts';
 import { bundleFormats, type BundleFormat } from './bundle.ts';
 import { check, graphName, typesName, type CheckResult } from './check.ts';
-import { startMockDev } from './dev.ts';
+import { startDev, type DevResult } from './dev.ts';
 import { describeInfo, readInfo } from './info.ts';
 import { lockName, type LocatedProblem } from './project.ts';
 import { runTests, type TestResult } from './test.ts';
@@ -15,7 +15,7 @@ import { upgradeBlocks, type UpgradeResult } from './upgrade.ts';
 
 /** The options of each command, besides those that all of them have. */
 const commands = new Map<string, string[]>([
-  ['dev', ['mock', 'port']],
+  ['dev', ['mock', 'format', 'port']],
   ['build', ['format', 'skip-tests', 'out']],
   ['check', []],
   ['test', ['update', 'filter', 'jobs']],
@@ -27,7 +27,9 @@ const usage = `usage: react2ap <command> [options]
 
 commands:
   dev              open the screen while it is being made, and follow the changes of its files
-    --mock         in a browser, with made-up data in place of the engine. Required for now
+    --mock         in a browser, with made-up data in place of the engine
+    --format <name>  in a DAW: make a clap, vst3 or au bundle that shows the screen from the server, and make it
+                   again when the declaration changes. The DAW has to load the plugin again then
     --port <n>     the port of the server, by default the first free one from 5173 on
   build            test the plugin, make the bundles that hosts load and check them with clap-validator,
                    pluginval and auval, as far as these are installed
@@ -93,6 +95,10 @@ function summarizeBuild({ bundles }: BuildResult): string {
     .join('\n');
 }
 
+function summarizeDev({ url, bundle }: DevResult): string {
+  return [bundle && `Made ${bundle}`, url && `The screen is at ${url}`].filter(Boolean).join('\n');
+}
+
 async function run(args: string[]): Promise<number> {
   const failUsage = (message: string) => {
     console.error(message === '' ? usage : `${message}\n\n${usage}`);
@@ -135,7 +141,10 @@ async function run(args: string[]): Promise<number> {
   const unknown = formats.find((name) => !Object.hasOwn(bundleFormats, name));
   if (unknown !== undefined)
     return failUsage(`--format does not know '${unknown}'. There are ${Object.keys(bundleFormats).join(', ')}`);
-  if (command === 'dev' && !mock) return failUsage('dev only runs with --mock, as there is no development host yet');
+  if (command === 'dev' && mock === (values.format !== undefined))
+    return failUsage('dev needs either --mock or --format, as there is no development host yet');
+  if (command === 'dev' && !mock && (formats.length > 1 || formats[0] === 'auv3'))
+    return failUsage('dev --format takes one of clap, vst3, au');
   if (port !== undefined && !(/^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535))
     return failUsage('--port has to be a number from 1 to 65535');
   if (jobs !== undefined && !/^[1-9]\d{0,3}$/.test(jobs)) return failUsage('--jobs has to be a number from 1 to 9999');
@@ -149,12 +158,13 @@ async function run(args: string[]): Promise<number> {
     }
     const root = realpathSync(process.cwd());
     if (command === 'dev') {
-      const result = await startMockDev(root, version, {
+      const result = await startDev(root, version, {
+        format: mock ? undefined : (formats[0] as BundleFormat),
         port: port === undefined ? undefined : Number(port),
         quiet: values.json,
-        onCheck: (next) => report(next, values.json, () => `Wrote ${graphName} and ${typesName}`),
+        onCheck: (next) => report(next, values.json, ({ bundle }) => (bundle ? `Made ${bundle}` : `Wrote ${graphName} and ${typesName}`)),
       });
-      return report(result, values.json, ({ url }) => `The screen is at ${url}`);
+      return report(result, values.json, summarizeDev);
     }
     if (command === 'build') {
       const options = {
