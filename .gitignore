@@ -2,3 +2,7 @@ node_modules/
 dist/
 .codegraph/
 .DS_Store
+# Copied from React2AP-core when the package is made.
+/packages/engine-darwin/*
+!/packages/engine-darwin/package.json
+!/packages/engine-darwin/fill.js
