@@ -3,10 +3,21 @@ import react from '@vitejs/plugin-react';
 import { Console } from 'node:console';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { build, createLogger, normalizePath, resolveConfig, type InlineConfig, type Plugin } from 'vite';
+import {
+  build,
+  createLogger,
+  normalizePath,
+  resolveConfig,
+  version as viteVersion,
+  type InlineConfig,
+  type Plugin,
+} from 'vite';
+import { bundleFormats } from './bundle.ts';
+import { hashPath, hashValue, type ScreenEntry } from './cache.ts';
 import type { Problem } from './graph/graph.ts';
+import { lockName } from './project.ts';
 
 const makePage = (entry: string) => `<!doctype html>
 <html lang="en">
@@ -38,22 +49,93 @@ export async function makeScreenConfig(
   return (await needsReactPlugin(root, config, command)) ? { ...config, plugins: [...plugins, react()] } : config;
 }
 
-/** Bundles the screen into `folder`, which is emptied first. */
-export async function buildScreen(root: string, entry: string, folder: string, quiet: boolean): Promise<Problem[]> {
+export interface ScreenOptions {
+  root: string;
+  entry: string;
+  sdkVersion: string;
+  /** Where the screen goes. It is emptied first. */
+  folder: string;
+  /** Where the bundles go, which are not part of the screen. */
+  out: string;
+  quiet: boolean;
+}
+
+/** Bundles the screen, unless `last` was made from the same. */
+export async function buildScreen(
+  options: ScreenOptions,
+  last: ScreenEntry | undefined,
+): Promise<{ problems: Problem[]; entry?: ScreenEntry }> {
+  const { root, entry, folder, quiet } = options;
+  // Read before the build, because Vite sets NODE_ENV in it.
+  const variables = Object.entries(process.env)
+    .filter(([name]) => name === 'NODE_ENV' || name.startsWith('VITE_'))
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  if (last && last.input === hashInput(options, variables, last.files) && last.output === hashPath(folder))
+    return { problems: [], entry: last };
+
+  const files = new Set<string>();
   try {
     const config = await makeScreenConfig(root, entry, 'build', quiet);
     await build({
       ...config,
       base: './',
       build: { outDir: folder, emptyOutDir: true },
+      plugins: [...config.plugins!, collectFiles(files)],
       // Vite writes the progress of a build straight to the standard output, past the logger.
       ...(quiet ? { logLevel: 'warn' } : {}),
     });
-    return [];
   } catch (error) {
     const message = stripVTControlCharacters(error instanceof Error ? error.message : String(error));
-    return [{ code: 'E_SCREEN', path: '', message }];
+    return { problems: [{ code: 'E_SCREEN', path: '', message }] };
   }
+  const found = [...files].sort();
+  return { problems: [], entry: { files: found, input: hashInput(options, variables, found), output: hashPath(folder)! } };
+}
+
+/**
+ * All files of the project count, because a new one can change what an import or a glob finds. `files` adds those
+ * from elsewhere, and the lock files of the package managers stand for the packages that only Vite uses.
+ */
+function hashInput({ root, entry, sdkVersion, out }: ScreenOptions, variables: unknown, files: string[]): string {
+  const outPath = relative(root, out).split(sep).join('/');
+  const skipped = new Set(['.git', '.react2ap', 'dist', 'tests', lockName, outPath]);
+  const endings = Object.values(bundleFormats).map(({ extension }) => extension);
+  const skip = (path: string) =>
+    skipped.has(path) || /(^|\/)node_modules$/.test(path) || endings.some((ending) => path.endsWith(ending));
+  return hashValue([
+    sdkVersion,
+    viteVersion,
+    entry,
+    variables,
+    hashPath(root, skip),
+    [...files, ...packageLocks(root)].map((file) => [file, hashPath(file)]),
+  ]);
+}
+
+/** Those of the folders above count too, as a project can be part of a workspace. */
+function packageLocks(folder: string): string[] {
+  const names = ['package-lock.json', 'bun.lock', 'bun.lockb', 'pnpm-lock.yaml', 'yarn.lock'];
+  const files = names.map((name) => join(folder, name));
+  const parent = dirname(folder);
+  return parent === folder ? files : [...files, ...packageLocks(parent)];
+}
+
+/** Notes what a build reads. */
+function collectFiles(files: Set<string>): Plugin {
+  return {
+    name: 'react2ap:files',
+    configResolved({ configFileDependencies, envDir, mode, publicDir }) {
+      for (const file of configFileDependencies) files.add(file);
+      if (publicDir) files.add(publicDir);
+      if (envDir) for (const end of ['', '.local', `.${mode}`, `.${mode}.local`]) files.add(join(envDir, `.env${end}`));
+    },
+    generateBundle() {
+      for (const id of this.getModuleIds()) {
+        const file = id.replace(/[?#].*$/, '');
+        if (isAbsolute(file) && existsSync(file)) files.add(file);
+      }
+    },
+  };
 }
 
 /** The `vite.config.ts` of a project may bring the plugin itself, and it does not work twice. */

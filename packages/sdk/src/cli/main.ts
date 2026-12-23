@@ -86,9 +86,10 @@ function summarizeTests({ checks, tests }: TestResult): string {
 
 function summarizeBuild({ bundles }: BuildResult): string {
   return bundles
-    .map(({ file, validation: { status, reason } }) =>
-      status === 'passed' ? `Made and checked ${file}` : `Made ${file}, not checked: ${reason}`,
-    )
+    .map(({ file, unchanged, validation: { status, reason } }) => {
+      if (status !== 'passed') return `${unchanged ? 'Kept' : 'Made'} ${file}, not checked: ${reason}`;
+      return unchanged ? `Kept ${file}, as nothing changed` : `Made and checked ${file}`;
+    })
     .join('\n');
 }
 

@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { bundleFormats, describeBundle, signBundle, type BundleFormat } from './bundle.ts';
+import { hashPath, hashValue, readCache, writeCache } from './cache.ts';
 import { makeGraph, type CheckResult } from './check.ts';
 import { findBundle, findEngine } from './engine.ts';
 import type { Graph, Problem } from './graph/graph.ts';
@@ -25,7 +26,8 @@ export interface BuildOptions {
 }
 
 export interface BuildResult extends CheckResult, Partial<Pick<TestResult, 'checks' | 'tests'>> {
-  bundles: { format: BundleFormat; file: string; validation: Validation }[];
+  /** `unchanged` stands for a bundle of an earlier build that is still right. */
+  bundles: { format: BundleFormat; file: string; unchanged: boolean; validation: Validation }[];
 }
 
 export async function buildPlugin(root: string, sdkVersion: string, options: BuildOptions): Promise<BuildResult> {
@@ -51,15 +53,29 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     if (tested.problems.length > 0) return { ...result, bundles: [] };
   }
 
+  const cache = readCache(root);
   const screen = join(root, screenFolder);
   if (graph.plugin.ui) {
-    const failed = await buildScreen(root, made.entry!, screen, options.quiet);
-    if (failed.length > 0) return { ...result, problems: failed, bundles: [] };
+    const { out, quiet } = options;
+    const built = await buildScreen({ root, entry: made.entry!, sdkVersion, folder: screen, out, quiet }, cache.screen);
+    if (!built.entry) return { ...result, problems: built.problems, bundles: [] };
+    cache.screen = built.entry;
+    writeCache(root, cache);
   }
 
+  const contents = [
+    sdkVersion,
+    made.graph,
+    graph.plugin.ui ? cache.screen!.output : null,
+    [...files, ...presets.names.map((name) => `${presetFolder}/${name}`)].map((path) => [path, hashPath(join(root, path))]),
+  ];
   mkdirSync(options.out, { recursive: true });
   const copies = sources.map(({ format, source }) => {
     const file = join(options.out, fileNameOf(graph.plugin.name) + bundleFormats[format].extension);
+    const input = hashValue([format, hashPath(source), contents]);
+    const last = cache.bundles[file];
+    if (last && last.input === input && last.output === hashPath(file))
+      return { format, file, unchanged: true, passed: last.passed };
     rmSync(file, { recursive: true, force: true });
     cpSync(source, file, { recursive: true });
     const resources = join(file, bundleFormats[format].plugin, 'Contents/Resources');
@@ -76,12 +92,20 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     }
     describeBundle(file, format, graph.plugin);
     signBundle(file, format);
-    return { format, file };
+    cache.bundles[file] = { input, output: hashPath(file)!, passed: false };
+    return { format, file, unchanged: false, passed: false };
   });
+  writeCache(root, cache);
 
   const validated = await Promise.all(
-    copies.map(async (copy) => ({ ...copy, ...(await validateBundle(root, copy.file, copy.format, graph.plugin)) })),
+    copies.map(async ({ passed, ...copy }) => {
+      if (passed) return { ...copy, validation: { status: 'passed' as const }, problems: [], warnings: [] };
+      const validated = await validateBundle(root, copy.file, copy.format, graph.plugin);
+      cache.bundles[copy.file]!.passed = validated.validation.status === 'passed';
+      return { ...copy, ...validated };
+    }),
   );
+  writeCache(root, cache);
   const rejections = validated.flatMap((bundle) => bundle.problems);
   // Last, because the ids in it are promised to users from the first finished build on.
   if (rejections.length === 0) writeFileSync(join(root, lockName), serializeLock(made.lock!));
@@ -89,7 +113,7 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     ...result,
     problems: rejections,
     warnings: [...result.warnings, ...validated.flatMap((bundle) => bundle.warnings)],
-    bundles: validated.map(({ format, file, validation }) => ({ format, file, validation })),
+    bundles: validated.map(({ format, file, unchanged, validation }) => ({ format, file, unchanged, validation })),
   };
 }
 

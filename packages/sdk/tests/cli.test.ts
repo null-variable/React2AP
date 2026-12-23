@@ -1,7 +1,7 @@
 // Runs the built command in projects of its own, on both runtimes.
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +50,9 @@ function makeProject(files: Record<string, string>, isModule = true): string {
 
 describe.each(['node', 'bun'])('on %s', (runtime) => {
   const run = (folder: string, args = ['check', '--json'], engine = coreFolder, tools = '') => {
-    const env = { ...process.env, REACT2AP_ENGINE: engine, PATH: `${tools}:${process.env['PATH']}` };
+    const env: NodeJS.ProcessEnv = { ...process.env, REACT2AP_ENGINE: engine, PATH: `${tools}:${process.env['PATH']}` };
+    // bun test sets it, and the shell of a developer does not.
+    delete env['NODE_ENV'];
     const { status, stdout, stderr } = spawnSync(runtime, [command, ...args], { cwd: folder, env, encoding: 'utf8' });
     return { status, stdout, stderr };
   };
@@ -607,6 +609,38 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
       CFBundleShortVersionString: '1.2.3',
       AudioComponents: [{ type: 'aufx', subtype: 'Bld1', manufacturer: 'Vndr', name: 'Vendor: A/B', version: 0x10203 }],
     });
+
+    // Nothing changed, so not even the validators run again.
+    setTool('pluginval', 'FAILURE', 1);
+    const rebuild = (...args: string[]) => {
+      const result = build('--skip-tests', '--format', 'clap,vst3', ...args);
+      return { ...result, unchanged: result.bundles.map((bundle: { unchanged: boolean }) => bundle.unchanged) };
+    };
+    const screenTime = () => statSync(join(folder, '.react2ap/ui/index.html')).mtimeMs;
+    const madeAt = screenTime();
+    expect(rebuild()).toMatchObject({ status: 0, unchanged: [true, true] });
+    expect(screenTime()).toBe(madeAt);
+    setTool('pluginval', 'SUCCESS');
+
+    const readScreen = () => {
+      const ui = join(folder, 'dist/A_B.clap/Contents/Resources/ui');
+      const script = /src="([^"]+)"/.exec(readFileSync(join(ui, 'index.html'), 'utf8'))![1]!;
+      return readFileSync(join(ui, script), 'utf8');
+    };
+    writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Changed';\n`);
+    expect(rebuild()).toMatchObject({ status: 0, unchanged: [false, false] });
+    expect(readScreen()).toContain('Changed');
+
+    // A bundle that someone changed is made again, and only that one.
+    writeFileSync(join(folder, 'dist/A_B.clap/Contents/Resources/graph.json'), '{');
+    expect(rebuild()).toMatchObject({ status: 0, unchanged: [false, true] });
+    expect(readFileSync(join(folder, 'dist/A_B.clap/Contents/Resources/graph.json'), 'utf8')).toBe(graph);
+
+    writeFileSync(join(folder, 'plugin.config.ts'), declaration.replace('max: 12', 'max: 6'));
+    expect(rebuild()).toMatchObject({ status: 0, unchanged: [false, false] });
+    writeFileSync(join(folder, '.react2ap/cache/build.json'), '{');
+    expect(rebuild()).toMatchObject({ status: 0, unchanged: [false, false] });
+    expect(rebuild()).toMatchObject({ status: 0, unchanged: [true, true] });
 
     const one = build('--skip-tests', '--format', 'clap', '--out', 'other');
     expect(one.bundles).toMatchObject([{ format: 'clap' }]);
