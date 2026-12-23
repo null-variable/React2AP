@@ -1,0 +1,24 @@
+{
+  "name": "create-react2ap",
+  "version": "0.1.0",
+  "description": "Start an audio plugin project with React2AP",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/null-variable/React2AP.git",
+    "directory": "packages/create-react2ap"
+  },
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "bin": {
+    "create-react2ap": "dist/main.js"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -R ../../templates dist/templates"
+  }
+}

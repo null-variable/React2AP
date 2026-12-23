@@ -17,6 +17,13 @@
         "typescript": "^7.1.2",
       },
     },
+    "packages/create-react2ap": {
+      "name": "create-react2ap",
+      "version": "0.1.0",
+      "bin": {
+        "create-react2ap": "dist/main.js",
+      },
+    },
     "packages/sdk": {
       "name": "@react2ap/sdk",
       "version": "0.1.0",
@@ -155,6 +162,8 @@
     "color-name": ["color-name@1.1.4", "", {}, "sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA=="],
 
     "commander": ["commander@15.1.0", "", {}, "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="],
+
+    "create-react2ap": ["create-react2ap@workspace:packages/create-react2ap"],
 
     "csstype": ["csstype@3.2.4", "", {}, "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="],
 

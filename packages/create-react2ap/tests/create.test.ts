@@ -1,0 +1,86 @@
+// Runs the built command on both runtimes, and the commands of the SDK in what it makes.
+import { afterAll, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { coreFolder, runnerFile } from '../../sdk/scripts/contracts.ts';
+
+const packages = fileURLToPath(new URL('../..', import.meta.url));
+const modules = join(packages, '../node_modules');
+const command = join(packages, 'create-react2ap/dist/main.js');
+const sdkCommand = join(packages, 'sdk/dist/cli/main.js');
+const folders: string[] = [];
+afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
+
+function makeFolder(): string {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'create-react2ap-')));
+  folders.push(folder);
+  return folder;
+}
+
+/** The parts of an engine package that checks and tests need. */
+const engine = makeFolder();
+symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
+mkdirSync(join(engine, 'bin'));
+copyFileSync(runnerFile, join(engine, 'bin/react2ap_runner'));
+
+describe.each(['node', 'bun'])('on %s', (runtime) => {
+  const run = (cwd: string, args: string[], file = command, agent = 'npm/11.0.0 node/v24.0.0') => {
+    const env: NodeJS.ProcessEnv = { ...process.env, REACT2AP_ENGINE: engine, npm_config_user_agent: agent };
+    delete env['NODE_ENV'];
+    const { status, stdout, stderr } = spawnSync(runtime, [file, ...args], { cwd, env, encoding: 'utf8' });
+    return { status, stdout, stderr };
+  };
+
+  test('the new project passes its checks, tests and type check', () => {
+    const parent = makeFolder();
+    const made = run(parent, ['warm-filter', '--vendor', `Bob's "Café" $& Co`]);
+    expect(made).toMatchObject({ status: 0, stderr: '' });
+    expect(made.stdout).toContain('cd warm-filter\n  npm install\n  npm run dev');
+    const folder = join(parent, 'warm-filter');
+    expect(readdirSync(folder).sort()).toEqual(
+      ['.gitignore', 'package.json', 'plugin.config.ts', 'src', 'tests', 'tsconfig.json'],
+    );
+    const { name, dependencies } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+    const { version } = JSON.parse(readFileSync(join(packages, 'sdk/package.json'), 'utf8'));
+    expect([name, dependencies['@react2ap/sdk']]).toEqual(['warm-filter', `^${version}`]);
+
+    for (const scope of ['@react2ap', '@types']) mkdirSync(join(folder, 'node_modules', scope), { recursive: true });
+    symlinkSync(join(packages, 'sdk'), join(folder, 'node_modules/@react2ap/sdk'), 'dir');
+    for (const module of ['react', 'react-dom', '@types/react', '@types/react-dom'])
+      symlinkSync(join(modules, module), join(folder, 'node_modules', module), 'dir');
+
+    const tested = run(folder, ['test', '--json'], sdkCommand);
+    expect(JSON.parse(tested.stdout)).toMatchObject({ ok: true, problems: [], warnings: [], tests: [{ status: 'passed' }] });
+    const { plugin } = JSON.parse(readFileSync(join(folder, '.react2ap/graph.json'), 'utf8'));
+    expect(plugin).toMatchObject({ id: 'com.bob-s-cafe-co.warm-filter', name: 'Warm Filter', vendor: `Bob's "Café" $& Co` });
+
+    const types = spawnSync(join(modules, '.bin/tsc'), [], { cwd: folder, encoding: 'utf8' });
+    expect({ status: types.status, output: types.stdout }).toEqual({ status: 0, output: '' });
+  }, 60_000);
+
+  test('the next steps are for the tool that ran it', () => {
+    const { stdout } = run(makeFolder(), ['.'], command, 'bun/1.4.2 npm/? node/v24.0.0');
+    expect(stdout).toContain('Next:\n  bun install\n  bun run dev');
+  });
+
+  test('a folder with files in it is left alone', () => {
+    const folder = makeFolder();
+    mkdirSync(join(folder, '.git'));
+    writeFileSync(join(folder, 'notes.txt'), '');
+    expect(run(folder, ['.'])).toMatchObject({ status: 1, stderr: `${folder} is not empty\n` });
+    expect(readdirSync(folder).sort()).toEqual(['.git', 'notes.txt']);
+    rmSync(join(folder, 'notes.txt'));
+    expect(run(folder, ['.']).status).toBe(0);
+    expect(existsSync(join(folder, 'plugin.config.ts'))).toBe(true);
+  });
+
+  test('wrong usage is told apart', () => {
+    const folder = makeFolder();
+    for (const args of [[], ['a', 'b'], ['a', '--what'], ['a', '--name', ' '], ['a', '--vendor', 'two\nlines']])
+      expect(run(folder, args).status).toBe(2);
+    expect(readdirSync(folder)).toEqual([]);
+  });
+});
