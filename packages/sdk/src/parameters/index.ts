@@ -10,6 +10,20 @@ import type {
 } from '../core/index.ts';
 import { markOrigin } from '../core/origin.ts';
 
+export {
+  beginEdit,
+  endEdit,
+  formatValue,
+  fromNormalized,
+  getParameter,
+  parseValue,
+  setParameter,
+  setParameterNormalized,
+  subscribeParameter,
+  toNormalized,
+  type ParamState,
+} from './runtime.ts';
+
 /** A continuous number. */
 export function parameter(options: FloatOptions): FloatParam {
   return markOrigin({ ...options, type: 'float' });

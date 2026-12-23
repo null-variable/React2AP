@@ -1,5 +1,6 @@
 // The screen's side of the connection to the engine. It starts with the first call, so that importing the SDK in
 // plugin.config.ts does nothing.
+import { add, notify, type Listeners } from './listeners.ts';
 import {
   R2APError,
   type ClientMessageFields,
@@ -50,38 +51,12 @@ interface InternalMessages {
   params: ParameterValues;
 }
 
-type Listener = (data: any) => void;
-
-/** The object makes each registration its own, also when the same function comes twice. */
-type Listeners = Map<string, Set<{ listener: Listener }>>;
-
 let connection: Connection | null = null;
 let isWatchingPage = false;
 let hasReportedMissing = false;
 const topics: Listeners = new Map();
 const events: Listeners = new Map();
 const messages: Listeners = new Map();
-
-function add(listeners: Listeners, name: string, listener: Listener): () => void {
-  const entry = { listener };
-  const entries = listeners.get(name) ?? new Set();
-  listeners.set(name, entries.add(entry));
-  return () => {
-    entries.delete(entry);
-    if (entries.size === 0 && listeners.get(name) === entries) listeners.delete(name);
-  };
-}
-
-/** A listener that throws must not keep the data from the others. */
-function notify(listeners: Listeners, name: string, data: unknown): void {
-  for (const { listener } of listeners.get(name) ?? []) {
-    try {
-      listener(data);
-    } catch (error) {
-      console.error(error);
-    }
-  }
-}
 
 /** The connection to the engine of this page, or null when the page is not in a plugin. */
 function start(): Connection | null {
@@ -147,6 +122,11 @@ function receive(from: Connection, message: EngineMessage): void {
     case 'hello':
       return receiveHello(from, message);
     case 'params':
+      // Modules that load later start from hello.
+      for (const info of from.hello?.parameters ?? []) {
+        const change = message.values[info.id];
+        if (change) [info.value, info.text] = change;
+      }
       return notify(messages, 'params', message.values);
     case 'frame':
       requestAnimationFrame(() => {
