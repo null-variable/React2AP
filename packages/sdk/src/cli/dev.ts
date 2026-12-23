@@ -1,13 +1,10 @@
 // Serves the screen of a project to a browser, with the mock bridge in place of the engine.
-import react from '@vitejs/plugin-react';
-import { Console } from 'node:console';
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createLogger, createServer, normalizePath, resolveConfig, type InlineConfig, type Plugin } from 'vite';
+import { createServer, normalizePath, type Plugin } from 'vite';
 import { makeGraph, type CheckResult, type MadeGraph } from './check.ts';
 import { lockName } from './project.ts';
+import { makeScreenConfig } from './screen.ts';
 
 export interface DevOptions {
   /** The first free one from Vite's standard port on, when left out. */
@@ -23,37 +20,18 @@ export interface DevResult extends CheckResult {
   url?: string;
 }
 
-const entry = 'src/main.tsx';
-const page = `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/${entry}"></script>
-  </body>
-</html>
-`;
-
 /** Starts the server, which keeps the process running. */
 export async function startMockDev(root: string, sdkVersion: string, options: DevOptions): Promise<DevResult> {
   const first = await makeGraph(root, sdkVersion);
   if (first.graph === undefined) return first.result;
 
   const { port, quiet, onCheck } = options;
-  const hasPage = existsSync(join(root, 'index.html'));
-  const config: InlineConfig = {
-    root,
-    clearScreen: false,
+  const config = await makeScreenConfig(root, first.entry!, 'serve', quiet);
+  const server = await createServer({
+    ...config,
     server: { ...(port === undefined ? {} : { port, strictPort: true }), watch: { ignored: ['**/.react2ap/**'] } },
-    plugins: [mockBridge(first, () => makeGraph(root, sdkVersion), onCheck), ...(hasPage ? [] : [standardPage()])],
-    ...(quiet ? { customLogger: createLogger('info', { console: new Console(process.stderr) as typeof console }) } : {}),
-  };
-  if (await needsReactPlugin(root, config)) config.plugins!.push(react());
-
-  const server = await createServer(config);
+    plugins: [mockBridge(first, () => makeGraph(root, sdkVersion), onCheck), ...config.plugins!],
+  });
   try {
     await server.listen();
   } catch (error) {
@@ -62,38 +40,6 @@ export async function startMockDev(root: string, sdkVersion: string, options: De
     return { problems: [{ code: 'E_PORT', path: '', message: `Port ${port} is already in use` }], warnings: [] };
   }
   return { ...first.result, url: server.resolvedUrls!.local[0]! };
-}
-
-/** The `vite.config.ts` of a project may bring the plugin itself, and it does not work twice. */
-async function needsReactPlugin(root: string, config: InlineConfig): Promise<boolean> {
-  try {
-    createRequire(join(root, 'package.json')).resolve('react');
-  } catch {
-    return false;
-  }
-  const { plugins } = await resolveConfig(config, 'serve');
-  return !plugins.some(({ name }) => name.startsWith('vite:react'));
-}
-
-/** Stands in for a missing `index.html`. */
-function standardPage(): Plugin {
-  return {
-    name: 'react2ap:page',
-    config: () => ({ optimizeDeps: { entries: [entry] } }),
-    configureServer: (server) => () => {
-      server.middlewares.use(async (request, response, next) => {
-        // Vite has already turned the addresses of pages into this one.
-        if (request.url?.split('?')[0] !== '/index.html') return next();
-        try {
-          const html = await server.transformIndexHtml('/index.html', page, request.originalUrl);
-          response.setHeader('Content-Type', 'text/html');
-          response.end(html);
-        } catch (error) {
-          next(error);
-        }
-      });
-    },
-  };
 }
 
 function mockBridge(first: MadeGraph, make: () => Promise<MadeGraph>, onCheck: DevOptions['onCheck']): Plugin {

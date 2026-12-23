@@ -41,6 +41,13 @@ export function findRunner({ folder }: Engine): string {
   return file;
 }
 
+/** A prebuilt plugin without a graph. */
+export function findBundle({ folder }: Engine, name: string): string {
+  const file = join(folder, 'plugins', name);
+  if (!existsSync(file)) throw new Error(`The engine has no plugin to copy: ${file}`);
+  return file;
+}
+
 const readContract = ({ folder }: Engine, name: string): unknown =>
   JSON.parse(readFileSync(join(folder, 'contracts', name), 'utf8'));
 

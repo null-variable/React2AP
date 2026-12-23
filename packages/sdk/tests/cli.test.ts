@@ -526,6 +526,71 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     expect(run(folder, ['dev', '--mock', '--port', '70000']).status).toBe(2);
   }, 30_000);
 
+  test.if(process.platform !== 'darwin')('build says that it needs macOS', () => {
+    const { status, stdout } = run(makeProject({ 'plugin.config.ts': config(`gain({ id: 'a' })`) }), ['build', '--json']);
+    expect(status).toBe(1);
+    expect(JSON.parse(stdout)).toMatchObject({ problems: [{ code: 'E_PLATFORM' }], bundles: [] });
+  });
+
+  // Needs all of the engine: `cmake --build --preset release` in its checkout.
+  test.if(process.platform === 'darwin')('build makes signed bundles', () => {
+    const engine = makeProject({});
+    mkdirSync(join(engine, 'bin'));
+    symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
+    symlinkSync(join(coreFolder, 'build/release'), join(engine, 'plugins'), 'dir');
+    copyFileSync(runnerFile, join(engine, 'bin/react2ap_runner'));
+    const declaration = config(`gain({ id: 'out', db: 'level' })`)
+      .replace(`name: 'Test'`, `name: 'A/B'`)
+      .replace(`version: '1.0.0'`, `version: '1.2.3-beta.1', pluginCode: 'Bld1', ui: { width: 640, height: 400 }`);
+    const folder = makeProject({ 'plugin.config.ts': declaration });
+    mkdirSync(join(folder, 'src'));
+    writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
+    const build = (...args: string[]) => {
+      const { status, stdout } = run(folder, ['build', '--json', ...args], engine);
+      return { status, ...JSON.parse(stdout) };
+    };
+
+    // A failed test stops the build before anything is made.
+    mkdirSync(join(folder, 'tests'));
+    writeFileSync(join(folder, 'tests/broken.audio.ts'), `throw new Error('no');\n`);
+    expect(build()).toMatchObject({ status: 1, ok: false, bundles: [] });
+    expect(existsSync(join(folder, 'dist'))).toBe(false);
+    expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(false);
+
+    const made = build('--skip-tests');
+    expect(made).toMatchObject({ status: 0, ok: true, problems: [] });
+    expect(made.bundles.map(({ format }: { format: string }) => format)).toEqual(['clap', 'vst3', 'au', 'auv3']);
+    expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(true);
+    const graph = readFileSync(join(folder, '.react2ap/graph.json'), 'utf8');
+    for (const { format, file } of made.bundles as { format: string; file: string }[]) {
+      const plugin = format === 'auv3' ? join(file, 'Contents/PlugIns/React2AP.appex') : file;
+      expect(readFileSync(join(plugin, 'Contents/Resources/graph.json'), 'utf8')).toBe(graph);
+      const page = readFileSync(join(plugin, 'Contents/Resources/ui/index.html'), 'utf8');
+      expect(page).toContain('src="./assets/');
+      expect(page).not.toContain('mock');
+      expect(spawnSync('codesign', ['--verify', '--deep', '--strict', file]).status).toBe(0);
+    }
+    const plist = join(folder, 'dist/A_B.component/Contents/Info.plist');
+    const info = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }).stdout);
+    expect(info).toMatchObject({
+      CFBundleIdentifier: 'com.vendor.test.component',
+      CFBundleName: 'A/B',
+      CFBundleShortVersionString: '1.2.3',
+      AudioComponents: [{ type: 'aufx', subtype: 'Bld1', manufacturer: 'Vndr', name: 'Vendor: A/B', version: 0x10203 }],
+    });
+
+    const one = build('--skip-tests', '--format', 'clap', '--out', 'other');
+    expect(one.bundles).toMatchObject([{ format: 'clap' }]);
+    expect(existsSync(join(folder, 'other/A_B.clap'))).toBe(true);
+    expect(run(folder, ['build', '--format', 'nothing'], engine).status).toBe(2);
+
+    mkdirSync(join(folder, 'resources/presets'), { recursive: true });
+    writeFileSync(join(folder, 'resources/presets/Bad.r2preset'), 'damaged');
+    const damaged = build('--skip-tests');
+    expect(damaged.status).toBe(1);
+    expect(damaged.problems).toMatchObject([{ code: 'E_PRESET', file: 'resources/presets/Bad.r2preset' }]);
+  }, 60_000);
+
   test('text output and exit codes', () => {
     const folder = makeProject({ 'plugin.config.ts': config(`gain({ db: 100 })`) });
     const { status, stderr } = run(folder, ['check']);

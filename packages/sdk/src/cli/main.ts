@@ -2,7 +2,10 @@
 // Exit codes: 0 done, 1 problems found, 2 wrong usage, 3 internal error.
 import { readFileSync, realpathSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { buildPlugin, type BuildResult } from './build.ts';
+import { bundleFormats, type BundleFormat } from './bundle.ts';
 import { check, graphName, typesName, type CheckResult } from './check.ts';
 import { startMockDev } from './dev.ts';
 import { describeInfo, readInfo } from './info.ts';
@@ -13,6 +16,7 @@ import { upgradeBlocks, type UpgradeResult } from './upgrade.ts';
 /** The options of each command, besides those that all of them have. */
 const commands = new Map<string, string[]>([
   ['dev', ['mock', 'port']],
+  ['build', ['format', 'skip-tests', 'out']],
   ['check', []],
   ['test', ['update', 'filter', 'jobs']],
   ['upgrade-blocks', ['dry-run']],
@@ -25,6 +29,10 @@ commands:
   dev              open the screen while it is being made, and follow the changes of its files
     --mock         in a browser, with made-up data in place of the engine. Required for now
     --port <n>     the port of the server, by default the first free one from 5173 on
+  build            test the plugin and make the bundles that hosts load
+    --format <list>  which ones, such as clap,vst3. All of ${Object.keys(bundleFormats).join(', ')} by default
+    --skip-tests   do not test it first
+    --out <dir>    the folder for the bundles, dist by default
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
   test             check the plugin's sound, latency, tail, state and bypass, and compare
                    tests/**/*.audio.ts with their reference files
@@ -75,6 +83,10 @@ function summarizeTests({ checks, tests }: TestResult): string {
   return [...lines, `${lines.length - skipped} passed, ${skipped} skipped`].join('\n');
 }
 
+function summarizeBuild({ bundles }: BuildResult): string {
+  return bundles.map(({ file }) => `Made ${file}`).join('\n');
+}
+
 async function run(args: string[]): Promise<number> {
   const failUsage = (message: string) => {
     console.error(message === '' ? usage : `${message}\n\n${usage}`);
@@ -88,6 +100,9 @@ async function run(args: string[]): Promise<number> {
       options: {
         mock: { type: 'boolean' },
         port: { type: 'string' },
+        format: { type: 'string' },
+        'skip-tests': { type: 'boolean' },
+        out: { type: 'string' },
         'dry-run': { type: 'boolean' },
         update: { type: 'boolean' },
         filter: { type: 'string' },
@@ -110,6 +125,10 @@ async function run(args: string[]): Promise<number> {
   const wrong = Object.keys(values).find((name) => ![...allowed, 'json', 'help'].includes(name));
   if (wrong) return failUsage(`${command} has no option --${wrong}`);
   const { 'dry-run': dryRun = false, update = false, filter, jobs, mock = false, port } = values;
+  const formats = [...new Set(values.format?.split(',') ?? Object.keys(bundleFormats))];
+  const unknown = formats.find((name) => !Object.hasOwn(bundleFormats, name));
+  if (unknown !== undefined)
+    return failUsage(`--format does not know '${unknown}'. There are ${Object.keys(bundleFormats).join(', ')}`);
   if (command === 'dev' && !mock) return failUsage('dev only runs with --mock, as there is no development host yet');
   if (port !== undefined && !(/^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535))
     return failUsage('--port has to be a number from 1 to 65535');
@@ -130,6 +149,15 @@ async function run(args: string[]): Promise<number> {
         onCheck: (next) => report(next, values.json, () => `Wrote ${graphName} and ${typesName}`),
       });
       return report(result, values.json, ({ url }) => `The screen is at ${url}`);
+    }
+    if (command === 'build') {
+      const options = {
+        formats: formats as BundleFormat[],
+        skipTests: values['skip-tests'] ?? false,
+        out: resolve(root, values.out ?? 'dist'),
+        quiet: values.json,
+      };
+      return report(await buildPlugin(root, version, options), values.json, summarizeBuild);
     }
     if (command === 'check')
       return report(

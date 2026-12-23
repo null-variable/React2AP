@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { serializeGraph } from './graph/check.ts';
 import { compile } from './graph/compile.ts';
+import type { Lock } from './graph/lock.ts';
 import { makeTypes } from './graph/types.ts';
 import { locateProblems, readProject, type LocatedProblem } from './project.ts';
 
@@ -17,6 +18,10 @@ export interface MadeGraph {
   result: CheckResult;
   /** The contents of `graph.json`. Missing when there are problems. */
   graph?: string;
+  /** The lock file that goes with the graph. */
+  lock?: Lock;
+  /** The module that the screen starts with, from the project's folder. */
+  entry?: string;
   /** The files that the declaration is made from. Missing when it cannot be run. */
   files?: string[];
 }
@@ -35,7 +40,8 @@ export async function makeGraph(root: string, sdkVersion: string): Promise<MadeG
   mkdirSync(join(root, '.react2ap'), { recursive: true });
   writeFileSync(join(root, graphName), graph);
   writeFileSync(join(root, typesName), makeTypes(compiled.graph));
-  return { result, graph, files };
+  const entry = (declaration.ui?.entry ?? 'src/main.tsx').replace(/^\.?\//, '');
+  return { result, graph, lock: compiled.lock, entry, files };
 }
 
 export const check = async (root: string, sdkVersion: string): Promise<CheckResult> =>
