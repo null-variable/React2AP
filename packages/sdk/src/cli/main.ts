@@ -1,16 +1,30 @@
 #!/usr/bin/env node
 // Exit codes: 0 done, 1 problems found, 2 wrong usage, 3 internal error.
 import { readFileSync, realpathSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { check, graphName, typesName, type CheckResult } from './check.ts';
 import { describeInfo, readInfo } from './info.ts';
 import { lockName, type LocatedProblem } from './project.ts';
+import { runTests, type TestResult } from './test.ts';
 import { upgradeBlocks, type UpgradeResult } from './upgrade.ts';
+
+/** The options of each command, besides those that all of them have. */
+const commands = new Map<string, string[]>([
+  ['check', []],
+  ['test', ['update', 'filter', 'jobs']],
+  ['upgrade-blocks', ['dry-run']],
+  ['info', []],
+]);
 
 const usage = `usage: react2ap <command> [options]
 
 commands:
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
+  test             render tests/**/*.audio.ts and compare them with their reference files
+    --update       write the reference files again
+    --filter <text>  only run the tests with this text in their name or file
+    --jobs <n>     how many tests to run at once, one for each processor core by default
   upgrade-blocks   move the block versions in ${lockName} to the newest ones
     --dry-run      only show what would change
   info             print the versions of the SDK and the installed engine
@@ -46,6 +60,12 @@ function summarizeUpgrade({ changes, locked }: UpgradeResult, dryRun: boolean): 
   return [...lines, dryRun ? 'Nothing was written' : `Wrote ${lockName}`].join('\n');
 }
 
+function summarizeTests({ tests }: TestResult): string {
+  if (tests.length === 0) return 'There are no tests';
+  const lines = tests.map(({ name, status }) => (status === 'written' ? `${name}: wrote the reference file` : `${name}: passed`));
+  return [...lines, `${tests.length} done, 0 failed`].join('\n');
+}
+
 async function run(args: string[]): Promise<number> {
   const failUsage = (message: string) => {
     console.error(message === '' ? usage : `${message}\n\n${usage}`);
@@ -57,7 +77,10 @@ async function run(args: string[]): Promise<number> {
       args,
       allowPositionals: true,
       options: {
-        'dry-run': { type: 'boolean', default: false },
+        'dry-run': { type: 'boolean' },
+        update: { type: 'boolean' },
+        filter: { type: 'string' },
+        jobs: { type: 'string' },
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
       },
@@ -71,10 +94,12 @@ async function run(args: string[]): Promise<number> {
     return 0;
   }
   const command = positionals.join(' ');
-  if (command !== 'check' && command !== 'upgrade-blocks' && command !== 'info')
-    return failUsage(command === '' ? '' : `Unknown command: ${command}`);
-  const dryRun = values['dry-run'];
-  if (dryRun && command !== 'upgrade-blocks') return failUsage(`${command} has no option --dry-run`);
+  const allowed = commands.get(command);
+  if (!allowed) return failUsage(command === '' ? '' : `Unknown command: ${command}`);
+  const wrong = Object.keys(values).find((name) => ![...allowed, 'json', 'help'].includes(name));
+  if (wrong) return failUsage(`${command} has no option --${wrong}`);
+  const { 'dry-run': dryRun = false, update = false, filter, jobs } = values;
+  if (jobs !== undefined && !/^[1-9]\d{0,3}$/.test(jobs)) return failUsage('--jobs has to be a number from 1 to 9999');
 
   try {
     const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -90,6 +115,10 @@ async function run(args: string[]): Promise<number> {
         values.json,
         () => `No problems found. Wrote ${graphName} and ${typesName}`,
       );
+    if (command === 'test') {
+      const options = { update, filter, jobs: jobs === undefined ? availableParallelism() : Number(jobs) };
+      return report(await runTests(root, version, options), values.json, summarizeTests);
+    }
     return report(await upgradeBlocks(root, version, dryRun), values.json, (result) =>
       summarizeUpgrade(result, dryRun),
     );

@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 export const coreFolder =
   process.env['REACT2AP_CORE'] ?? fileURLToPath(new URL('../../../../React2AP-core', import.meta.url));
 
+/** Made in the checkout by `cmake --preset release && cmake --build --preset release --target react2ap_runner`. */
+export const runnerFile = join(coreFolder, 'build/release/react2ap_runner');
+
 export function readContract(path: string): unknown {
   return JSON.parse(readFileSync(join(coreFolder, 'contracts', path), 'utf8'));
 }

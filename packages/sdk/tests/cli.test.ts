@@ -1,14 +1,15 @@
 // Runs the built command in projects of its own, on both runtimes.
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coreFolder, readContract } from '../scripts/contracts.ts';
+import { coreFolder, readContract, runnerFile } from '../scripts/contracts.ts';
 import type { Catalog } from '../src/cli/graph/catalog.ts';
 import { compile as compileGraph } from '../src/cli/graph/compile.ts';
 import { serializeLock } from '../src/cli/graph/lock.ts';
+import { readWav } from '../src/cli/wav.ts';
 import { chain, gain } from '../src/dsp/index.ts';
 import { parameter } from '../src/parameters/index.ts';
 
@@ -252,6 +253,119 @@ export const resource: ResourceId = 'anything' as string;
     for (const text of [sdk, '7.8.9', '1.5', '1.6', engine]) expect(stdout).toContain(text);
 
     expect(JSON.parse(info(['--json'], coreFolder).stdout).engine.versions).toEqual(readContract('versions.json'));
+  });
+
+  describe('test', () => {
+    const audioTest = (options: string) =>
+      `import { audioTest } from '@react2ap/sdk/test';\n\nexport default audioTest(${options});\n`;
+    const sine = `input: { signal: 'sine', seconds: 0.1, level: -12 }`;
+    const makeTests = (tests: Record<string, string>) => {
+      const folder = makeProject({ 'plugin.config.ts': config(`gain({ id: 'out', db: 'level' })`) });
+      mkdirSync(join(folder, 'tests/deep'), { recursive: true });
+      for (const [name, options] of Object.entries(tests))
+        writeFileSync(join(folder, 'tests', `${name}.audio.ts`), audioTest(options));
+      return folder;
+    };
+    // An engine as it is installed.
+    const makeEngine = () => {
+      const engine = makeProject({});
+      symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
+      mkdirSync(join(engine, 'bin'));
+      copyFileSync(runnerFile, join(engine, 'bin/react2ap_runner'));
+      return engine;
+    };
+    const runTests = (folder: string, ...args: string[]) => {
+      const { status, stdout } = run(folder, ['test', '--json', ...args], makeEngine());
+      return { status, ...JSON.parse(stdout) };
+    };
+
+    test('the first run writes the references, and later ones compare with them', () => {
+      const folder = makeTests({ a: `{ ${sine} }`, 'deep/b': `{ name: 'Second', ${sine} }` });
+      const statuses = (status: string) => [
+        { name: 'a', file: 'tests/a.audio.ts', status },
+        { name: 'Second', file: 'tests/deep/b.audio.ts', status },
+      ];
+      expect(runTests(folder)).toEqual({ status: 0, ok: true, problems: [], warnings: [], tests: statuses('written') });
+      expect(runTests(folder, '--jobs', '1')).toMatchObject({ status: 0, tests: statuses('passed') });
+      expect(runTests(folder, '--filter', 'Sec').tests).toMatchObject([{ name: 'Second' }]);
+      expect(runTests(folder, '--filter', 'nothing')).toMatchObject({ status: 1, problems: [{ code: 'E_TEST' }] });
+
+      // Twice the sound: the difference is the sound of before, with its peak of -12 dBFS.
+      const db = 20 * Math.log10(2);
+      writeFileSync(join(folder, 'tests/a.audio.ts'), audioTest(`{ ${sine}, parameters: { level: ${db} } }`));
+      const changed = runTests(folder);
+      expect(changed.status).toBe(1);
+      expect(changed.problems).toMatchObject([{ code: 'E_TEST', path: 'a', file: 'tests/a.audio.ts' }]);
+      const [{ difference }, second] = changed.tests;
+      expect(second.status).toBe('passed');
+      expect(difference.db).toBeCloseTo(-12, 2);
+      const { channels, sampleRate } = readWav(readFileSync(join(folder, difference.file)))!;
+      const peak = Math.abs(channels[difference.channel]![Math.round(difference.seconds * sampleRate)]!);
+      expect(20 * Math.log10(peak)).toBeCloseTo(difference.db, 4);
+
+      expect(runTests(folder, '--update').status).toBe(0);
+      expect(runTests(folder).status).toBe(0);
+      expect(existsSync(join(folder, difference.file))).toBe(false);
+    });
+
+    test('the tolerance decides which differences count', () => {
+      const folder = makeTests({ a: `{ ${sine} }` });
+      runTests(folder);
+      const louder = (tolerance: number) =>
+        audioTest(`{ ${sine}, parameters: { level: 0.1 }, tolerance: ${tolerance} }`);
+      // 0.1 dB more than -12 dBFS is a difference of about -50.7 dBFS.
+      writeFileSync(join(folder, 'tests/a.audio.ts'), louder(-50));
+      expect(runTests(folder).status).toBe(0);
+      writeFileSync(join(folder, 'tests/a.audio.ts'), louder(-51));
+      expect(runTests(folder).status).toBe(1);
+    });
+
+    test('expect checks the result instead of a reference, or before it', () => {
+      const wrong = `expect: () => { throw new Error('too quiet'); }`;
+      const folder = makeTests({
+        good: `{ ${sine}, expect: ({ output, peakDb, sampleRate, latency }) => {
+          if (output.length !== 2 || output[0].length !== 4800 || sampleRate !== 48000) throw new Error('shape');
+          if (Math.abs(peakDb + 12) > 0.01 || latency !== 0) throw new Error('level');
+        } }`,
+        wrong: `{ ${sine}, reference: true, ${wrong} }`,
+      });
+      const result = runTests(folder, '--update');
+      expect(result.status).toBe(1);
+      expect(result.tests).toMatchObject([{ status: 'passed' }, { status: 'failed' }]);
+      expect(result.problems).toMatchObject([{ path: 'wrong', message: 'too quiet' }]);
+      for (const name of ['good', 'wrong'])
+        expect(existsSync(join(folder, `tests/${name}.reference.wav`))).toBe(false);
+    });
+
+    test('files are relative to the test', () => {
+      const folder = makeTests({ a: `{ ${sine} }` });
+      runTests(folder);
+      writeFileSync(
+        join(folder, 'tests/deep/b.audio.ts'),
+        audioTest(`{ input: '../a.reference.wav', expect: ({ peakDb }) => { if (peakDb < -13) throw new Error('no input'); } }`),
+      );
+      expect(runTests(folder)).toMatchObject({ status: 0, problems: [] });
+    });
+
+    test('tests that cannot run are problems of their files', () => {
+      const folder = makeTests({ a: `{ ${sine}, parameters: { missing: 1 } }`, b: `{ ${sine}, wrong: 1 }` });
+      writeFileSync(join(folder, 'tests/c.audio.ts'), `throw new Error('no');`);
+      const { status, problems } = runTests(folder);
+      expect(status).toBe(1);
+      expect(problems).toMatchObject([
+        { code: 'E_TEST', file: 'tests/c.audio.ts', message: 'no' },
+        { code: 'E_UNKNOWN_PARAM', path: 'parameters.missing', file: 'tests/a.audio.ts' },
+        { code: 'E_BAD_JOB', path: 'wrong', file: 'tests/b.audio.ts' },
+      ]);
+    });
+
+    test('without tests or a runner', () => {
+      expect(runTests(makeTests({}))).toMatchObject({ status: 0, tests: [] });
+      const { status, stderr } = run(makeTests({ a: `{ ${sine} }` }), ['test'], coreFolder);
+      expect(status).toBe(3);
+      expect(stderr).toContain('The engine has no runner');
+      expect(run(makeTests({}), ['test', '--jobs', '0']).status).toBe(2);
+    });
   });
 
   test('text output and exit codes', () => {

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import type { Catalog } from './graph/catalog.ts';
@@ -32,6 +32,13 @@ export function findEngine(): Engine {
   } catch {
     throw new Error(`${name} is not installed. Install the optional dependencies of @react2ap/sdk`);
   }
+}
+
+/** The program that renders a graph without a window or an audio device. */
+export function findRunner({ folder }: Engine): string {
+  const file = join(folder, 'bin', process.platform === 'win32' ? 'react2ap_runner.exe' : 'react2ap_runner');
+  if (!existsSync(file)) throw new Error(`The engine has no runner: ${file}`);
+  return file;
 }
 
 const readContract = ({ folder }: Engine, name: string): unknown =>

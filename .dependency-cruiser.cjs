@@ -25,7 +25,7 @@ module.exports = {
     {
       name: 'features-import-only-core-and-utils',
       severity: 'error',
-      from: { path: `${source}/(parameters|dsp|host|state)/` },
+      from: { path: `${source}/(parameters|dsp|host|state|test)/` },
       to: { pathNot: `${source}/($1|core|utils)/` },
     },
     {

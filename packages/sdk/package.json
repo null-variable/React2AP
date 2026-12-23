@@ -28,6 +28,10 @@
     "./dsp": {
       "types": "./dist/dsp/index.d.ts",
       "default": "./dist/dsp/index.js"
+    },
+    "./test": {
+      "types": "./dist/test/index.d.ts",
+      "default": "./dist/test/index.js"
     }
   },
   "scripts": {

@@ -21,7 +21,7 @@ export interface LoadedConfig {
   origins: WeakMap<object, Origin>;
 }
 
-/** The config is missing, cannot be run, or does not export a plugin. */
+/** The config or a test is missing, cannot be run, or exports something else. */
 export class ConfigError extends Error {
   readonly origin: Origin;
 
@@ -33,8 +33,7 @@ export class ConfigError extends Error {
 
 /** Runs the `plugin.config.ts` of a project. `root` has to be a real path, without symbolic links. */
 export async function loadConfig(root: string): Promise<LoadedConfig> {
-  const file = join(root, configName);
-  if (!existsSync(file)) throw new ConfigError(`There is no ${configName} in ${root}`);
+  if (!existsSync(join(root, configName))) throw new ConfigError(`There is no ${configName} in ${root}`);
 
   const origins = new WeakMap<object, Origin>();
   const globals = globalThis as { [originHook]?: (part: object) => void };
@@ -42,17 +41,24 @@ export async function loadConfig(root: string): Promise<LoadedConfig> {
     const origin = findOrigin(new Error().stack, root);
     if (origin) origins.set(part, origin);
   };
+  try {
+    return { declaration: checkShape(await runFile(root, configName)), origins };
+  } finally {
+    delete globals[originHook];
+  }
+}
+
+/** Runs a TypeScript file of a project the way Vite runs its config, and returns the object it exports. */
+export async function runFile(root: string, name: string): Promise<object> {
   // Makes Node write the lines of the TypeScript files into stack traces.
   process.setSourceMapsEnabled?.(true);
   try {
-    const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, file, root, 'silent');
-    return { declaration: checkShape(loaded?.config), origins };
+    const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, join(root, name), root, 'silent');
+    return loaded?.config ?? {};
   } catch (error) {
-    if (error instanceof ConfigError) throw error;
     const message = stripVTControlCharacters(error instanceof Error ? error.message : String(error));
-    throw new ConfigError(message, error instanceof Error ? findOrigin(error.stack, root) : undefined);
+    throw new ConfigError(message, (error instanceof Error && findOrigin(error.stack, root)) || { file: name });
   } finally {
-    delete globals[originHook];
     process.setSourceMapsEnabled?.(false);
   }
 }
