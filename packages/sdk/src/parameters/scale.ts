@@ -7,11 +7,15 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 /** Halves go away from zero, as in C++. */
 const round = (value: number) => Math.sign(value) * Math.round(Math.abs(value));
 
-function rangeOf(info: ParamInfo): [min: number, max: number] {
+/** The range of the number that stands for the value. */
+export function rangeOf(info: ParamInfo): [min: number, max: number] {
   if (info.type === 'bool') return [0, 1];
   if (info.type === 'choice') return [0, info.options.length - 1];
   return [info.min, info.max];
 }
+
+/** The distance between two values, or 0 when there are no steps. */
+export const stepOf = (info: ParamInfo) => (info.type === 'float' ? (info.step ?? 0) : 1);
 
 const scaleOf = (info: ParamInfo) => (info.type === 'float' ? info.scale : { kind: 'linear' as const });
 
