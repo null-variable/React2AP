@@ -138,6 +138,10 @@ function receive(from: Connection, message: EngineMessage): void {
       return;
     case 'event':
       if (message.name === 'latency' && from.hello?.audio) from.hello.audio.latency = message.data.samples;
+      if (message.name === 'resource' && from.hello) {
+        const { data } = message;
+        from.hello.resources = from.hello.resources.map((resource) => (resource.id === data.id ? data : resource));
+      }
       if (message.name === 'transport' || message.name === 'midi') notify(topics, message.name, message.data);
       return notify(events, message.name, message.data);
     case 'result':
