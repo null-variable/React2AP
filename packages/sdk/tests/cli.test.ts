@@ -530,7 +530,6 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     } finally {
       server.kill();
     }
-    expect(run(folder, ['dev']).status).toBe(2);
     expect(run(folder, ['dev', '--mock', '--format', 'clap']).status).toBe(2);
     expect(run(folder, ['dev', '--format', 'clap,vst3']).status).toBe(2);
     expect(run(folder, ['dev', '--format', 'auv3']).status).toBe(2);
@@ -542,6 +541,7 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     expect(status).toBe(1);
     expect(JSON.parse(stdout)).toMatchObject({ problems: [{ code: 'E_PLATFORM' }], bundles: [] });
     expect(run(makeProject({}), ['dev', '--format', 'clap']).status).toBe(1);
+    expect(run(makeProject({}), ['dev']).status).toBe(1);
   });
 
   // All of the engine, which needs `cmake --build --preset release` in its checkout.
@@ -601,6 +601,95 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
       expect(existsSync(join(folder, 'react2ap.lock.json'))).toBe(false);
     } finally {
       server.kill();
+    }
+  }, 60_000);
+
+  test.if(process.platform === 'darwin')('dev keeps the plugin in the development host up to date', async () => {
+    const declare = (max: number, name = 'Test') =>
+      config(`gain({ id: 'out', db: 'level' })`, max)
+        .replace(`name: 'Test'`, `name: '${name}'`)
+        .replace(`version: '1.0.0'`, `version: '1.0.0', ui: { width: 640, height: 400 }`);
+    const folder = makeProject({ 'plugin.config.ts': declare(12) });
+    mkdirSync(join(folder, 'src'));
+    writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
+    const engine = linkEngine();
+    // Stands in for the window. The files next to the bundle tell it what to do.
+    const script = `#!/bin/sh
+cd "$1/.."
+echo $$ > pid
+echo '{"loaded":"com.vendor.test"}'
+while [ ! -e close ]; do
+  if [ -e fail ]; then rm fail; echo '{"errors":[{"code":"E_SCHEMA","path":"plugin","message":"Broken"}]}'; fi
+  sleep 0.05
+done
+exit $(cat close)
+`;
+    writeFileSync(join(engine, 'bin/react2ap_devhost'), script, { mode: 0o755 });
+    const hostFolder = join(folder, '.react2ap/dev/host');
+    const read = (name: string) => readFileSync(join(hostFolder, 'Plugin.clap/Contents/Resources', name), 'utf8');
+    const start = async () => {
+      rmSync(hostFolder, { recursive: true, force: true });
+      const env = { ...process.env, REACT2AP_ENGINE: engine };
+      const server = spawn(runtime, [command, 'dev', '--json'], { cwd: folder, env, stdio: ['ignore', 'pipe', 'ignore'] });
+      const ended = new Promise<number | null>((resolve) => server.on('exit', resolve));
+      const nextResult = readResults(server.stdout);
+      const first = await nextResult();
+      const pidFile = join(hostFolder, 'pid');
+      for (const end = performance.now() + 5000; !existsSync(pidFile) || readFileSync(pidFile, 'utf8') === ''; await Bun.sleep(10))
+        if (performance.now() > end) throw new Error('The host does not start');
+      return { server, ended, nextResult, first, pid: Number(readFileSync(pidFile, 'utf8')) };
+    };
+    const isRunning = (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+
+    const { server, ended, nextResult, first, pid } = await start();
+    try {
+      expect(first.ok).toBe(true);
+      expect(first.bundle).toBeUndefined();
+      expect(JSON.parse(read('dev.json'))).toEqual({ url: first.url });
+
+      const change = (text: string) => {
+        writeFileSync(join(folder, 'plugin.config.ts'), text);
+        return nextResult();
+      };
+      const before = read('graph.json');
+      expect(await change(declare(6, 'Other'))).toMatchObject({ ok: true, url: first.url });
+      const after = read('graph.json');
+      expect(after).not.toBe(before);
+      expect(await change(declare(-30))).toMatchObject({ ok: false, problems: [{ code: 'E_RANGE' }] });
+      expect(read('graph.json')).toBe(after);
+
+      writeFileSync(join(hostFolder, 'fail'), '');
+      expect(await nextResult()).toMatchObject({ ok: false, problems: [{ code: 'E_SCHEMA', message: 'Broken' }] });
+      expect(isRunning(pid)).toBe(true);
+      await change(declare(12));
+
+      writeFileSync(join(hostFolder, 'close'), '0');
+      expect(await ended).toBe(0);
+    } finally {
+      server.kill();
+    }
+
+    const crashing = await start();
+    try {
+      writeFileSync(join(hostFolder, 'close'), '1');
+      expect(await crashing.nextResult()).toMatchObject({ ok: false, problems: [{ code: 'E_INTERNAL' }] });
+      expect(await crashing.ended).toBe(3);
+    } finally {
+      crashing.server.kill();
+    }
+
+    for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+      const stopped = await start();
+      stopped.server.kill(signal);
+      await stopped.ended;
+      for (const end = performance.now() + 2000; isRunning(stopped.pid) && performance.now() < end; ) await Bun.sleep(10);
+      expect(isRunning(stopped.pid)).toBe(false);
     }
   }, 60_000);
 

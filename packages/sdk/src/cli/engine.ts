@@ -41,6 +41,13 @@ export function findRunner({ folder }: Engine): string {
   return file;
 }
 
+/** The program that shows a plugin in a window and plays it. */
+export function findHost({ folder }: Engine): string {
+  const file = join(folder, 'bin/react2ap_devhost');
+  if (!existsSync(file)) throw new Error(`The engine has no development host: ${file}`);
+  return file;
+}
+
 /** A prebuilt plugin without a graph. */
 export function findBundle({ folder }: Engine, name: string): string {
   const file = join(folder, 'plugins', name);

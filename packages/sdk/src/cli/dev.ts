@@ -1,34 +1,48 @@
-// Serves the screen of a project while it is being made: to a browser with the mock bridge in place of the engine, or
-// to a bundle in a DAW.
-import { rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Serves the screen of a project while it is being made: to the development host, to a bundle in a DAW, or to a browser
+// with the mock bridge in place of the engine.
+import { spawn } from 'node:child_process';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createServer, normalizePath, type Plugin } from 'vite';
-import { bundleFormats, bundleName, checkPlatform, findContents, makeBundle, type BundleFormat } from './bundle.ts';
+import {
+  bundleFormats,
+  bundleName,
+  checkPlatform,
+  findContents,
+  makeBundle,
+  writeResources,
+  type BundleFormat,
+} from './bundle.ts';
 import { hashPath, hashValue } from './cache.ts';
 import { makeGraph, type CheckResult, type MadeGraph } from './check.ts';
-import { findBundle, findEngine } from './engine.ts';
-import type { Graph } from './graph/graph.ts';
+import { findBundle, findEngine, findHost } from './engine.ts';
+import type { Graph, Problem } from './graph/graph.ts';
 import { lockName } from './project.ts';
 import { makeScreenConfig } from './screen.ts';
 
 const bundleFolder = '.react2ap/dev';
+/** Has the same name for every plugin, so that the host finds it again after the plugin gets another name. */
+const hostBundle = `${bundleFolder}/host/Plugin.clap`;
+
+/** Where the screen is shown: in the development host, in a browser, or in a DAW by a bundle of a format. */
+export type DevTarget = 'host' | 'mock' | BundleFormat;
 
 export interface DevOptions {
-  /** The bundle to make for a DAW. Without it, the screen is for a browser. */
-  format: BundleFormat | undefined;
+  target: DevTarget;
   /** The first free one from Vite's standard port on, when left out. */
   port: number | undefined;
   /** Keeps the standard output free of Vite's messages. */
   quiet: boolean;
-  /** Gets the result each time the declaration has changed. */
+  /** Gets the result each time the declaration has changed, and the problems that the development host has. */
   onCheck: (result: DevResult) => void;
 }
 
 export interface DevResult extends CheckResult {
   /** The address of the screen. Missing when there are problems, as nothing runs then, and for a bundle without a screen. */
   url?: string;
-  /** The path of the bundle that was made. */
+  /** The path of the bundle that was made for a DAW. */
   bundle?: string;
 }
 
@@ -40,14 +54,19 @@ interface Made extends MadeGraph {
   bundle?: (url: string) => string;
 }
 
-/** Starts the server, which keeps the process running. */
+/** Starts the server, which keeps the process running. With the development host, the process ends with its window. */
 export async function startDev(root: string, sdkVersion: string, options: DevOptions): Promise<DevResult> {
-  const { format, port, quiet, onCheck } = options;
-  const unsupported = format === undefined ? [] : checkPlatform();
+  const { target, port, quiet, onCheck } = options;
+  if (target === 'host' && process.platform !== 'darwin') {
+    const message = `The development host only runs on macOS for now, not on ${process.platform}. Use --mock`;
+    return { problems: [{ code: 'E_PLATFORM', path: '', message }], warnings: [] };
+  }
+  const unsupported = target === 'mock' ? [] : checkPlatform();
   if (unsupported.length > 0) return { problems: unsupported, warnings: [] };
+  const hostProgram = target === 'host' ? findHost(findEngine()) : undefined;
   const make = async (): Promise<Made> => {
     const made = await makeGraph(root, sdkVersion);
-    return format === undefined ? made : addBundle(root, format, made);
+    return target === 'mock' ? made : addBundle(root, target, made);
   };
   const first = await make();
   if (first.graph === undefined) return first.result;
@@ -57,7 +76,12 @@ export async function startDev(root: string, sdkVersion: string, options: DevOpt
   const started = new Promise<string>((resolve) => (start = resolve));
   const describe = ({ result, graph, bundle }: Made, url: string): DevResult => {
     const hasScreen = (JSON.parse(graph!) as Graph).plugin.ui !== null;
-    return { ...result, ...(format === undefined || hasScreen ? { url } : {}), ...(bundle ? { bundle: bundle(url) } : {}) };
+    const file = bundle?.(url);
+    return {
+      ...result,
+      ...(target === 'mock' || hasScreen ? { url } : {}),
+      ...(file === undefined || target === 'host' ? {} : { bundle: file }),
+    };
   };
 
   const current = { graph: first.graph };
@@ -69,7 +93,7 @@ export async function startDev(root: string, sdkVersion: string, options: DevOpt
       followDeclaration(first, current, make, async (made) =>
         onCheck(made.bundle ? describe(made, await started) : made.result),
       ),
-      ...(format === undefined ? [mockBridge(current)] : []),
+      ...(target === 'mock' ? [mockBridge(current)] : []),
       ...config.plugins!,
     ],
   });
@@ -82,7 +106,7 @@ export async function startDev(root: string, sdkVersion: string, options: DevOpt
   }
   const url = server.resolvedUrls!.local[0];
   // The engine takes no other addresses.
-  if (url === undefined || (format !== undefined && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/]/.test(url))) {
+  if (url === undefined || (target !== 'mock' && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/]/.test(url))) {
     await server.close();
     const message = 'The server has to have an http address of this computer. See server.host and server.https of Vite';
     return { problems: [{ code: 'E_HOST', path: '', message }], warnings: [] };
@@ -90,6 +114,14 @@ export async function startDev(root: string, sdkVersion: string, options: DevOpt
   try {
     const result = describe(first, url);
     start(url);
+    if (hostProgram !== undefined) {
+      runHost(
+        hostProgram,
+        join(root, hostBundle),
+        (problems) => onCheck({ problems, warnings: [] }),
+        (code) => void server.close().finally(() => process.exit(code)),
+      );
+    }
     return result;
   } catch (error) {
     await server.close();
@@ -97,30 +129,81 @@ export async function startDev(root: string, sdkVersion: string, options: DevOpt
   }
 }
 
+/** Opens the window of the development host, which follows the changes of `bundle` by itself. */
+function runHost(
+  program: string,
+  bundle: string,
+  onProblems: (problems: Problem[]) => void,
+  onEnd: (exitCode: number) => void,
+): void {
+  const host = spawn(program, [bundle], { stdio: ['ignore', 'pipe', 'inherit'] });
+  // A line for each time it has loaded the bundle.
+  createInterface({ input: host.stdout }).on('line', (line) => {
+    const { errors } = JSON.parse(line) as { errors?: Problem[] };
+    if (errors) onProblems(errors);
+  });
+  const fail = (reason: string) => {
+    onProblems([{ code: 'E_INTERNAL', path: '', message: `The development host ${reason}` }]);
+    onEnd(3);
+  };
+  let isRunning = true;
+  host.on('error', ({ message }) => {
+    if (isRunning) fail(`does not run: ${message}`);
+    isRunning = false;
+  });
+  host.on('close', (code, signal) => {
+    if (!isRunning) return;
+    isRunning = false;
+    if (code === 0) onEnd(0);
+    else fail(`ended with ${signal ?? `exit code ${code}`}`);
+  });
+
+  // The window does not outlive the command. Vite itself ends the process on SIGTERM.
+  process.once('exit', () => {
+    isRunning = false;
+    host.kill();
+  });
+  process.once('SIGINT', () => process.exit(130));
+  process.once('SIGHUP', () => process.exit(129));
+}
+
 /** Finds what goes into the bundle besides the graph. */
-function addBundle(root: string, format: BundleFormat, made: MadeGraph): Made {
+function addBundle(root: string, target: 'host' | BundleFormat, made: MadeGraph): Made {
   if (made.graph === undefined) return made;
-  const source = findBundle(findEngine(), bundleFormats[format].source);
   const text = made.graph;
   const graph = JSON.parse(text) as Graph;
   const { problems, warnings, files } = findContents(root, graph);
   const result = { problems, warnings: [...made.result.warnings, ...warnings] };
   // Without `files`, as a new file may solve the problem too.
   if (problems.length > 0) return { result };
-  const folder = join(root, bundleFolder, format);
   return {
     ...made,
     result,
     files: [...made.files!, ...files.map(({ from }) => normalizePath(join(root, from)))],
     contents: hashValue(files.map(({ from }) => [from, hashPath(join(root, from))])),
     bundle: (url) => {
-      // The plugin may have had another name.
-      rmSync(folder, { recursive: true, force: true });
-      const file = join(folder, bundleName(graph.plugin, format));
       const addScreen = (resources: string) => {
         if (graph.plugin.ui) writeFileSync(join(resources, 'dev.json'), JSON.stringify({ url }));
       };
-      makeBundle(file, { root, format, source, graph: text, files, addScreen });
+      const parts = { root, graph: text, files, addScreen };
+      if (target === 'host') {
+        // The host has an engine of its own and only reads the resources. It never sees them half written.
+        const file = join(root, hostBundle);
+        const resources = join(file, 'Contents/Resources');
+        const next = `${file}.next`;
+        rmSync(next, { recursive: true, force: true });
+        writeResources(next, parts);
+        rmSync(resources, { recursive: true, force: true });
+        mkdirSync(dirname(resources), { recursive: true });
+        renameSync(next, resources);
+        return file;
+      }
+      const folder = join(root, bundleFolder, target);
+      // The plugin may have had another name.
+      rmSync(folder, { recursive: true, force: true });
+      const file = join(folder, bundleName(graph.plugin, target));
+      const source = findBundle(findEngine(), bundleFormats[target].source);
+      makeBundle(file, { ...parts, format: target, source });
       return file;
     },
   };

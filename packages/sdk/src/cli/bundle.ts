@@ -63,11 +63,8 @@ export function findContents(root: string, graph: Graph): BundleContents {
 export const bundleName = (plugin: PluginInfo, format: BundleFormat): string =>
   plugin.name.replace(/[\p{Cc}/\\:*?"<>|]/gu, '_').replace(/^\./, '_') + bundleFormats[format].extension;
 
-export interface BundleParts {
+export interface ResourceParts {
   root: string;
-  format: BundleFormat;
-  /** The bundle of the engine. */
-  source: string;
   /** The contents of `graph.json`. */
   graph: string;
   files: BundleContents['files'];
@@ -75,12 +72,14 @@ export interface BundleParts {
   addScreen: (resources: string) => void;
 }
 
-/** Makes the bundle `file` anew. */
-export function makeBundle(file: string, { root, format, source, graph, files, addScreen }: BundleParts): void {
-  // Removed instead of written over, because a host may have the old one loaded.
-  rmSync(file, { recursive: true, force: true });
-  cpSync(source, file, { recursive: true });
-  const resources = join(file, bundleFormats[format].plugin, 'Contents/Resources');
+export interface BundleParts extends ResourceParts {
+  format: BundleFormat;
+  /** The bundle of the engine. */
+  source: string;
+}
+
+/** Writes what the engine reads into the folder `resources`. */
+export function writeResources(resources: string, { root, graph, files, addScreen }: ResourceParts): void {
   mkdirSync(resources, { recursive: true });
   writeFileSync(join(resources, 'graph.json'), graph);
   addScreen(resources);
@@ -88,7 +87,15 @@ export function makeBundle(file: string, { root, format, source, graph, files, a
     mkdirSync(dirname(join(resources, to)), { recursive: true });
     cpSync(join(root, from), join(resources, to));
   }
-  describeBundle(file, format, (JSON.parse(graph) as Graph).plugin);
+}
+
+/** Makes the bundle `file` anew. */
+export function makeBundle(file: string, { format, source, ...parts }: BundleParts): void {
+  // Removed instead of written over, because a host may have the old one loaded.
+  rmSync(file, { recursive: true, force: true });
+  cpSync(source, file, { recursive: true });
+  writeResources(join(file, bundleFormats[format].plugin, 'Contents/Resources'), parts);
+  describeBundle(file, format, (JSON.parse(parts.graph) as Graph).plugin);
   signBundle(file, format);
 }
 
