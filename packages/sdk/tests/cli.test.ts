@@ -503,6 +503,14 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
       expect(await change(-30)).toMatchObject({ ok: false, problems: [{ code: 'E_RANGE', file: 'plugin.config.ts' }] });
       expect(await mock()).toBe(after);
 
+      // The last of two quick changes counts, though the watcher may not tell of it. The first may have a result too.
+      expect(await change(6)).toMatchObject({ ok: true });
+      writeFileSync(join(folder, 'plugin.config.ts'), config(processor, 7));
+      await Bun.sleep(30);
+      let last = await change(-30);
+      if (last.ok) last = await nextResult();
+      expect(last).toMatchObject({ ok: false, problems: [{ code: 'E_RANGE' }] });
+
       const taken = run(folder, ['dev', '--mock', '--json', '--port', new URL(url).port]);
       expect(taken.status).toBe(1);
       // The declaration has to be sound to get as far as the port.

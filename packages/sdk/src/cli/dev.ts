@@ -104,6 +104,8 @@ function mockBridge(first: MadeGraph, make: () => Promise<MadeGraph>, onCheck: D
   let base = '/';
   let { graph, files } = first;
   let hasProblems = false;
+  const describe = ({ result, graph }: MadeGraph) => JSON.stringify([result, graph]);
+  let told = describe(first);
 
   return {
     name,
@@ -132,6 +134,10 @@ createMockBridge({ graph: ${JSON.stringify(graph)} }).install();`
       const update = async () => {
         const made = await make();
         files = made.files;
+        // The watcher may tell of one change twice.
+        const next = describe(made);
+        if (next === told) return;
+        told = next;
         onCheck(made.result);
         if (made.graph === undefined) {
           hasProblems = true;
@@ -152,20 +158,18 @@ createMockBridge({ graph: ${JSON.stringify(graph)} }).install();`
 
       // One at a time. Changes during a run lead to one more.
       let last = Promise.resolve();
-      let isWaiting = false;
+      let timer: NodeJS.Timeout | undefined;
       if (files) server.watcher.add(files);
       server.watcher.on('all', (event, file) => {
-        if (isWaiting || event === 'addDir' || event === 'unlinkDir') return;
+        if (event === 'addDir' || event === 'unlinkDir') return;
         const changed = normalizePath(file);
         // It is not known what a declaration that does not run is made from, so any file may repair it.
         if (files && changed !== lockFile && !files.includes(changed)) return;
-        isWaiting = true;
-        last = last
-          .then(() => {
-            isWaiting = false;
-            return update();
-          })
-          .catch((error: Error) => server.config.logger.error(error.message, { error }));
+        // The watcher drops changes of a file for 50 ms after it has told of one, so the files are read after that.
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          last = last.then(update).catch((error: Error) => server.config.logger.error(error.message, { error }));
+        }, 100);
       });
     },
   };
