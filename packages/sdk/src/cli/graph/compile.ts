@@ -12,12 +12,26 @@ import type {
 import { isAnalysisBlock, lookUp, streamKind, type Catalog, type SettingSpec } from './catalog.ts';
 import { checkGraph, makeAuType } from './check.ts';
 import { splitEnd } from './connections.ts';
-import type { Bus, Graph, GraphNode, Parameter, ParameterScale, Problem, Scope, SettingValue, Stream } from './graph.ts';
-import { makeClassId, makeHostId, makePluginCode } from './identifiers.ts';
+import type {
+  Bus,
+  Graph,
+  GraphNode,
+  Parameter,
+  ParameterScale,
+  PluginInfo,
+  Problem,
+  Scope,
+  SettingValue,
+  Stream,
+} from './graph.ts';
+import { makeClassId, makePluginCode } from './identifiers.ts';
+import { assignHostIds, type Lock } from './lock.ts';
 
 export interface CompileResult {
   graph: Graph;
-  /** The engine refuses the graph when there are any. */
+  /** The lock file for the next build. Only to be written when there are no problems. */
+  lock: Lock;
+  /** The graph must not be used when there are any. */
   problems: Problem[];
   warnings: string[];
 }
@@ -27,9 +41,14 @@ type FlatNode = BlockNode | BranchNode | NestedNode;
 // From this ratio of max to min on, a linear frequency control is hard to use.
 const wideFrequencyRange = 10;
 
-/** Turns a plugin declaration into the graph that the engine runs. */
-export function compile(declaration: PluginDeclaration, catalog: Catalog, sdkVersion: string): CompileResult {
-  return new Compiler(declaration, catalog).run(sdkVersion);
+/** Turns a plugin declaration into the graph that the engine runs. The first build has no lock. */
+export function compile(
+  declaration: PluginDeclaration,
+  catalog: Catalog,
+  sdkVersion: string,
+  lock?: Lock,
+): CompileResult {
+  return new Compiler(declaration, catalog, lock).run(sdkVersion);
 }
 
 class Compiler {
@@ -44,15 +63,17 @@ class Compiler {
   private readonly observed = new Set<string>();
   private readonly declaration: PluginDeclaration;
   private readonly catalog: Catalog;
+  private readonly lock: Lock | undefined;
 
-  constructor(declaration: PluginDeclaration, catalog: Catalog) {
+  constructor(declaration: PluginDeclaration, catalog: Catalog, lock: Lock | undefined) {
     this.declaration = declaration;
     this.catalog = catalog;
+    this.lock = lock;
     this.buses = makeBuses(declaration.buses ?? defaultBuses(declaration.kind));
   }
 
   run(sdkVersion: string): CompileResult {
-    const { declaration, buses } = this;
+    const { declaration, buses, lock } = this;
     const { id, name, vendor, version, kind, ui } = declaration;
     const scope = this.makeTopScope();
     const subgraphs = this.usedSubgraphs(scope);
@@ -61,6 +82,13 @@ class Compiler {
     for (const nodeId of this.numberedIds)
       if (nodeIds.has(nodeId))
         this.warnings.push(`Node ${nodeId} has no id of its own, so its id changes when blocks are added before it`);
+
+    const parameterIds = Object.keys(declaration.parameters).filter((parameterId) => parameterId !== 'bypass');
+    if (kind === 'effect') parameterIds.unshift('bypass');
+    const migrations = declaration.migrations ?? [];
+    const { hostIds, problems } = assignHostIds(parameterIds, migrations, lock?.parameters ?? {});
+    this.problems.push(...problems);
+    const formats = this.makeFormats();
 
     const graph: Graph = {
       irVersion: '1.0',
@@ -71,18 +99,7 @@ class Compiler {
         version,
         kind,
         sdkVersion,
-        formats: {
-          clap: { id },
-          vst3: { classId: makeClassId(id) },
-          au: {
-            type: makeAuType(
-              kind,
-              buses.some((bus) => bus.direction === 'in' && bus.kind === 'midi'),
-            ),
-            subtype: declaration.pluginCode ?? makePluginCode(id),
-            manufacturer: declaration.vendorCode,
-          },
-        },
+        formats,
         ui: ui
           ? {
               width: ui.width,
@@ -93,7 +110,7 @@ class Compiler {
           : null,
       },
       buses,
-      parameters: this.makeParameters(nodes),
+      parameters: this.makeParameters(nodes, hostIds),
       graph: {
         ...scope,
         resources: Object.entries(declaration.resources ?? {}).map(([resourceId, resource]) => ({
@@ -105,14 +122,54 @@ class Compiler {
       },
       subgraphs,
       streams: this.streams.filter((stream) => nodeIds.has(stream.node)),
-      migrations: declaration.migrations ?? [],
+      migrations,
     };
-    return { graph, problems: [...this.problems, ...checkGraph(graph, this.catalog)], warnings: this.warnings };
+    return {
+      graph,
+      lock: {
+        formats,
+        parameters: Object.fromEntries(hostIds),
+        blocks: Object.fromEntries(nodes.map((node) => [node.id, node.version])),
+      },
+      problems: [...this.problems, ...checkGraph(graph, this.catalog)],
+      warnings: this.warnings,
+    };
+  }
+
+  // Hosts find a plugin by these, so the ones of the first build stay.
+  private makeFormats(): PluginInfo['formats'] {
+    const { id, kind, pluginCode, vendorCode } = this.declaration;
+    const takesMidi = this.buses.some((bus) => bus.direction === 'in' && bus.kind === 'midi');
+    const made: PluginInfo['formats'] = {
+      clap: { id },
+      vst3: { classId: makeClassId(id) },
+      au: {
+        type: makeAuType(kind, takesMidi),
+        subtype: pluginCode ?? makePluginCode(id),
+        manufacturer: vendorCode,
+      },
+    };
+    const locked = this.lock?.formats;
+    if (!locked) return made;
+    if (locked.clap.id !== id) {
+      this.fail('E_LOCK', 'plugin.id', `The lock file belongs to ${locked.clap.id}. Another plugin needs its own`);
+      return made;
+    }
+    if (locked.au.type !== made.au.type) {
+      const change = `from ${locked.au.type} to ${made.au.type}`;
+      this.fail('E_LOCK', 'plugin.formats.au.type', `The Audio Unit type changed ${change}, so hosts would lose the plugin`);
+      return made;
+    }
+    if (pluginCode !== undefined && pluginCode !== locked.au.subtype)
+      this.warnings.push(`pluginCode ${pluginCode} is not used, because the lock file has ${locked.au.subtype}`);
+    if (vendorCode !== locked.au.manufacturer)
+      this.warnings.push(`vendorCode ${vendorCode} is not used, because the lock file has ${locked.au.manufacturer}`);
+    return locked;
   }
 
   // ---- Parameters
 
-  private makeParameters(nodes: GraphNode[]): Parameter[] {
+  private makeParameters(nodes: GraphNode[], hostIds: Map<string, number>): Parameter[] {
     const changesLatency = new Set<string>();
     for (const node of nodes)
       for (const [name, setting] of Object.entries(node.settings))
@@ -122,7 +179,7 @@ class Compiler {
     if (this.declaration.kind === 'effect')
       parameters.push({
         id: 'bypass',
-        hostId: makeHostId('bypass'),
+        hostId: hostIds.get('bypass')!,
         type: 'bool',
         name: 'Bypass',
         group: null,
@@ -135,7 +192,7 @@ class Compiler {
         this.fail('E_SCHEMA', 'parameters', 'The parameter id bypass is reserved for the bypass of the host');
         continue;
       }
-      const parameter = makeParameter(id, declared, changesLatency.has(id));
+      const parameter = makeParameter(id, hostIds.get(id)!, declared, changesLatency.has(id));
       if (
         parameter.type === 'float' &&
         parameter.unit === 'Hz' &&
@@ -155,7 +212,7 @@ class Compiler {
     const makeBusNode = (bus: Bus): GraphNode => {
       const type = bus.direction === 'in' ? 'busIn' : 'busOut';
       const id = `${bus.direction === 'in' ? 'input' : 'output'}_${bus.id}`;
-      return { id, type, version: this.newestVersion(type), bypass: null, settings: { bus: { const: bus.id } } };
+      return { id, type, version: this.pickVersion(id, type), bypass: null, settings: { bus: { const: bus.id } } };
     };
     for (const bus of this.buses) if (bus.direction === 'in') scope.nodes.push(makeBusNode(bus));
 
@@ -280,7 +337,7 @@ class Compiler {
     const settings: Record<string, SettingValue> = {};
     for (const [name, input] of Object.entries(inputs))
       if (input !== undefined) settings[name] = makeSetting(input, this.findSetting(type, name));
-    const node: GraphNode = { id, type, version: this.newestVersion(type), bypass: null, settings };
+    const node: GraphNode = { id, type, version: this.pickVersion(id, type), bypass: null, settings };
     scope.nodes.push(node);
     return node;
   }
@@ -309,8 +366,9 @@ class Compiler {
     return `${type}_${count}`;
   }
 
-  private newestVersion(type: string): number {
-    return Math.max(...(lookUp(this.catalog.blocks, type)?.versions ?? [1]));
+  // New nodes get the newest version. The others keep theirs, so that the plugin keeps its sound.
+  private pickVersion(id: string, type: string): number {
+    return lookUp(this.lock?.blocks, id) ?? Math.max(...(lookUp(this.catalog.blocks, type)?.versions ?? [1]));
   }
 
   private findSetting(type: string, name: string): SettingSpec | undefined {
@@ -358,8 +416,13 @@ function makeBuses(declared: BusDeclaration[]): Bus[] {
   });
 }
 
-function makeParameter(id: string, declared: ParameterDeclaration, changesLatency: boolean): Parameter {
-  const start = { id, hostId: makeHostId(id) };
+function makeParameter(
+  id: string,
+  hostId: number,
+  declared: ParameterDeclaration,
+  changesLatency: boolean,
+): Parameter {
+  const start = { id, hostId };
   const label = { name: declared.name ?? makeName(id), group: declared.group ?? null };
   const end = {
     automatable: declared.automatable ?? true,
