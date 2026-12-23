@@ -9,6 +9,7 @@ import { coreFolder } from '../scripts/contracts.ts';
 
 const sdkFolder = fileURLToPath(new URL('..', import.meta.url));
 const command = join(sdkFolder, 'dist/cli/main.js');
+const compiler = join(sdkFolder, '../../node_modules/.bin/tsc');
 const folders: string[] = [];
 afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
 
@@ -95,6 +96,76 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
       expect(result.problems).toMatchObject([{ code: 'E_CONFIG', file: 'plugin.config.ts' }]);
     }
     expect(check(makeProject({})).problems).toMatchObject([{ code: 'E_CONFIG' }]);
+  });
+
+  test('the generated types know the ids of the plugin', () => {
+    const options = { strict: true, noEmit: true, module: 'nodenext', target: 'es2022', types: [] };
+    const folder = makeProject({
+      'plugin.config.ts': `import { definePlugin } from '@react2ap/sdk';
+import { analyzer, chain, meter } from '@react2ap/sdk/dsp';
+import { bool, choice, int, parameter } from '@react2ap/sdk/parameters';
+
+export default definePlugin({
+  id: 'com.vendor.test',
+  name: 'Test',
+  vendor: 'Vendor',
+  vendorCode: 'Vndr',
+  version: '1.0.0',
+  kind: 'effect',
+  parameters: {
+    level: parameter({ min: -24, max: 12, defaultValue: 0, unit: 'dB' }),
+    steps: int({ min: 1, max: 8, defaultValue: 4 }),
+    invert: bool({ defaultValue: false }),
+    mode: choice({ options: ['clean', 'it\\'s "hot"'], defaultValue: 'clean' }),
+  },
+  processor: chain(analyzer({ id: 'spectrum' }), meter({ id: 'out' })),
+  resources: { ir: { kind: 'impulse' } },
+});
+`,
+      'tsconfig.json': JSON.stringify({ compilerOptions: options, files: ['screen.ts', '.react2ap/types.d.ts'] }),
+      'tsconfig.bare.json': JSON.stringify({ compilerOptions: options, files: ['bare.ts'] }),
+      // An error that is expected but missing is an error too.
+      'screen.ts': `import { definePlugin, type ParamId, type ParamValue, type ResourceId, type StreamId } from '@react2ap/sdk';
+
+export const ids: ParamId[] = ['bypass', 'level', 'steps', 'invert', 'mode'];
+export const level: ParamValue<'level'> = 1;
+export const bypass: ParamValue<'bypass'> = true;
+export const mode: ParamValue<'mode'> = 'it\\'s "hot"';
+export const spectrum: StreamId<'spectrum'> = 'spectrum';
+export const streams: StreamId[] = ['spectrum', 'out'];
+export const ir: ResourceId = 'ir';
+export const kept = definePlugin;
+// @ts-expect-error
+export const wrongId: ParamId = 'missing';
+// @ts-expect-error
+export const wrongValue: ParamValue<'level'> = 'loud';
+// @ts-expect-error
+export const wrongOption: ParamValue<'mode'> = 'cold';
+// @ts-expect-error
+export const wrongKind: StreamId<'spectrum'> = 'out';
+// @ts-expect-error
+export const wrongResource: ResourceId = 'room';
+`,
+      'bare.ts': `import type { ParamId, ParamValue, ResourceId, StreamId } from '@react2ap/sdk';
+
+export const id: ParamId = 'anything' as string;
+export const value: ParamValue<'anything'>[] = [1, true, 'text'];
+export const stream: StreamId<'meter'> = 'anything' as string;
+export const resource: ResourceId = 'anything' as string;
+`,
+    });
+    const compile = (project: string) => {
+      const { status, stdout } = spawnSync(compiler, ['-p', project], { cwd: folder, encoding: 'utf8' });
+      return { status, stdout };
+    };
+
+    expect(check(folder)).toMatchObject({ status: 0, problems: [] });
+    expect(compile('tsconfig.json')).toEqual({ status: 0, stdout: '' });
+    expect(compile('tsconfig.bare.json')).toEqual({ status: 0, stdout: '' });
+
+    const text = readFileSync(join(folder, '.react2ap/types.d.ts'), 'utf8');
+    check(folder);
+    expect(readFileSync(join(folder, '.react2ap/types.d.ts'), 'utf8')).toBe(text);
   });
 
   test('text output and exit codes', () => {

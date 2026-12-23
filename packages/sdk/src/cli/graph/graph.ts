@@ -1,5 +1,11 @@
-import type { BusDeclaration, Migration, PluginDeclaration, ResourceDeclaration, Unit } from '../../core/index.ts';
-import type { StreamKind } from './catalog.ts';
+import type {
+  BusDeclaration,
+  Migration,
+  PluginDeclaration,
+  ResourceDeclaration,
+  StreamKind,
+  Unit,
+} from '../../core/index.ts';
 
 /** The contents of `graph.json`, which the engine runs. */
 export interface Graph {

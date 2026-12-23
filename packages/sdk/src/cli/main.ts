@@ -2,12 +2,12 @@
 // Exit codes: 0 done, 1 problems found, 2 wrong usage, 3 internal error.
 import { readFileSync, realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { check, graphName, type CheckResult, type LocatedProblem } from './check.ts';
+import { check, graphName, typesName, type CheckResult, type LocatedProblem } from './check.ts';
 
 const usage = `usage: react2ap <command> [options]
 
 commands:
-  check    make ${graphName} from plugin.config.ts and check it
+  check    make ${graphName} and ${typesName} from plugin.config.ts and check them
 
 options:
   --json   print the result as JSON
@@ -26,7 +26,7 @@ function report({ problems, warnings }: CheckResult, asJson: boolean): void {
   }
   for (const warning of warnings) console.error(`warning: ${warning}`);
   for (const problem of problems) console.error(describe(problem));
-  if (problems.length === 0) console.log(`No problems found. Wrote ${graphName}`);
+  if (problems.length === 0) console.log(`No problems found. Wrote ${graphName} and ${typesName}`);
 }
 
 async function run(args: string[]): Promise<number> {

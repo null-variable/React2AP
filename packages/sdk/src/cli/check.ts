@@ -6,9 +6,11 @@ import { serializeGraph } from './graph/check.ts';
 import { compile } from './graph/compile.ts';
 import type { Problem } from './graph/graph.ts';
 import { parseLock, type Lock } from './graph/lock.ts';
+import { makeTypes } from './graph/types.ts';
 
 export const lockName = 'react2ap.lock.json';
 export const graphName = '.react2ap/graph.json';
+export const typesName = '.react2ap/types.d.ts';
 
 /** A problem with the line it comes from, when that is known. */
 export type LocatedProblem = Problem & Partial<Origin>;
@@ -18,7 +20,7 @@ export interface CheckResult {
   warnings: string[];
 }
 
-/** Makes the graph of a project and checks it. Writes it when it is sound. The lock file is only read. */
+/** Makes the graph of a project and checks it. Writes it and its types when it is sound. Only reads the lock file. */
 export async function check(root: string, sdkVersion: string): Promise<CheckResult> {
   const catalog = readCatalog(findEngine());
   let lock: Lock | undefined;
@@ -42,6 +44,7 @@ export async function check(root: string, sdkVersion: string): Promise<CheckResu
   if (problems.length === 0) {
     mkdirSync(join(root, '.react2ap'), { recursive: true });
     writeFileSync(join(root, graphName), serializeGraph(graph));
+    writeFileSync(join(root, typesName), makeTypes(graph));
   }
   const locate = (path: string): Partial<Origin> => {
     // From the problem outwards: graph.nodes[2].settings.db, graph.nodes[2].settings, graph.nodes[2].

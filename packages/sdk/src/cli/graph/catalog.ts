@@ -1,3 +1,5 @@
+import type { StreamKind } from '../../core/index.ts';
+
 /** The engine's `contracts/blocks.json`. */
 export interface Catalog {
   catalogVersion: string;
@@ -42,8 +44,6 @@ export function lookUp<T>(record: Record<string, T> | undefined, name: string): 
 export function isOutputPort(port: string): boolean {
   return /^(out|midiOut|band\d+)$/.test(port);
 }
-
-export type StreamKind = 'spectrum' | 'meter' | 'waveform' | 'correlation' | 'modValue';
 
 const analysisStreams: Record<string, StreamKind> = {
   analyzer: 'spectrum',
