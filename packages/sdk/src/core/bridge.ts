@@ -137,6 +137,7 @@ function receive(from: Connection, message: EngineMessage): void {
       });
       return;
     case 'event':
+      if (message.name === 'latency' && from.hello?.audio) from.hello.audio.latency = message.data.samples;
       if (message.name === 'transport' || message.name === 'midi') notify(topics, message.name, message.data);
       return notify(events, message.name, message.data);
     case 'result':
