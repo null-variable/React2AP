@@ -1,0 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** The checkout of React2AP-core, next to this repository unless REACT2AP_CORE says otherwise. */
+export const coreFolder =
+  process.env['REACT2AP_CORE'] ?? fileURLToPath(new URL('../../../../React2AP-core', import.meta.url));
+
+export function readContract(path: string): unknown {
+  return JSON.parse(readFileSync(join(coreFolder, 'contracts', path), 'utf8'));
+}

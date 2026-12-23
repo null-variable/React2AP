@@ -1,0 +1,237 @@
+// The same rules, codes and paths as the engine's src/engine/graph_check.cpp. Change both together.
+import { isOutputPort, lookUp, streamKind, type Catalog, type PortKind } from './catalog.ts';
+import type { Edge, Graph, GraphNode, Problem, Scope } from './graph.ts';
+
+export const maxGraphNodes = 4096;
+const maxSubgraphDepth = 4;
+
+// The feedback loop runs in 32-sample steps. The lowest supported sample rate makes 32 samples last
+// longest, so a delay that is long enough there is long enough everywhere.
+const feedbackStepSamples = 32;
+const lowestSampleRate = 44100;
+
+/** Checks ports, loops, subgraphs and streams. Every field of the graph has to be valid already. */
+export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
+  const problems: Problem[] = [];
+  const fail = (code: string, path: string, message: string) => void problems.push({ code, path, message });
+  const subgraphs = graph.subgraphs ?? [];
+  const scopes: { scope: Scope; path: string; inSubgraph: boolean }[] = [
+    { scope: graph.graph, path: 'graph', inSubgraph: false },
+    ...subgraphs.map((scope, index) => ({ scope, path: `subgraphs[${index}]`, inSubgraph: true })),
+  ];
+
+  for (const { scope, path, inSubgraph } of scopes) checkScope(scope, path, inSubgraph);
+  checkNesting();
+  for (const { scope, path } of scopes) checkFeedback(scope, path);
+  checkStreams();
+  return problems;
+
+  // ---- Ports and cycles
+
+  function findPortKind(
+    nodes: Map<string, GraphNode>,
+    end: string,
+    isInput: boolean,
+    inSubgraph: boolean,
+  ): PortKind | undefined {
+    const [id, port] = splitEnd(end);
+    if (inSubgraph && id === 'sub_in' && !isInput)
+      return port === 'out' ? 'audio' : port === 'midiOut' ? 'midi' : undefined;
+    if (inSubgraph && id === 'sub_out' && isInput) return port === 'in' ? 'audio' : undefined;
+
+    const node = nodes.get(id);
+    if (!node) return undefined;
+    const block = catalog.blocks[node.type]!;
+    const kind = lookUp(block.ports, port);
+    if (kind === undefined || isOutputPort(port) === isInput) return undefined;
+
+    const minCount = lookUp(block.portMinCounts, port);
+    if (minCount !== undefined && block.countSetting !== undefined) {
+      const count = findConst(node, block.countSetting) ?? block.settings[block.countSetting]!.default;
+      if (minCount > Number(count)) return undefined;
+    }
+    // A bus node only has the port that matches its bus.
+    if (node.type === 'busIn' || node.type === 'busOut') {
+      const direction = node.type === 'busIn' ? 'in' : 'out';
+      const bus = graph.buses.find((item) => item.direction === direction && item.id === findConst(node, 'bus'));
+      if (bus?.kind !== kind) return undefined;
+    }
+    return kind;
+  }
+
+  function checkScope({ nodes, edges }: Scope, path: string, inSubgraph: boolean): void {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    edges.forEach((edge, index) => {
+      const at = `${path}.edges[${index}]`;
+      const from = findPortKind(byId, edge.from, false, inSubgraph);
+      const to = findPortKind(byId, edge.to, true, inSubgraph);
+      if (!from) fail('E_PORT', `${at}.from`, `No such output: ${edge.from}`);
+      if (!to) fail('E_PORT', `${at}.to`, `No such input: ${edge.to}`);
+      if (from && to && from !== to) fail('E_PORT', at, 'Audio and MIDI ports cannot be connected');
+    });
+    if (hasCycle(nodes, edges)) fail('E_CYCLE', `${path}.edges`, 'Loops are only possible with a feedback node');
+  }
+
+  // ---- Subgraphs
+
+  function checkNesting(): void {
+    // `nodes` counts every nested subgraph as if it were copied into place.
+    const known = new Map<string, { depth: number; nodes: number }>();
+    const open = new Set<string>();
+    let isRecursive = false;
+
+    const measure = (nodes: GraphNode[], path: string) => {
+      const total = { depth: 0, nodes: nodes.length };
+      nodes.forEach((node, index) => {
+        if (node.type !== 'oversample' && node.type !== 'feedback') return;
+        const id = String(findConst(node, 'subgraph'));
+        const found = subgraphs.findIndex((subgraph) => subgraph.id === id);
+        if (found < 0)
+          return fail('E_PARAM_REF', `${path}.nodes[${index}].settings.subgraph`, `No such subgraph: ${id}`);
+        if (open.has(id)) {
+          isRecursive = true;
+          return;
+        }
+        let size = known.get(id);
+        if (!size) {
+          open.add(id);
+          const inner = measure(subgraphs[found]!.nodes, `subgraphs[${found}]`);
+          open.delete(id);
+          size = { depth: inner.depth + 1, nodes: inner.nodes };
+          known.set(id, size);
+        }
+        total.depth = Math.max(total.depth, size.depth);
+        total.nodes += size.nodes;
+      });
+      return total;
+    };
+
+    const top = measure(graph.graph.nodes, 'graph');
+    // Subgraphs that nothing reaches still have to be valid.
+    let deepest = top.depth;
+    subgraphs.forEach(({ id, nodes }, index) => {
+      if (known.has(id)) return;
+      open.add(id);
+      const size = measure(nodes, `subgraphs[${index}]`);
+      open.delete(id);
+      known.set(id, { depth: size.depth + 1, nodes: size.nodes });
+      deepest = Math.max(deepest, size.depth + 1);
+    });
+
+    if (isRecursive) fail('E_NESTING', 'subgraphs', 'A subgraph contains itself');
+    else if (deepest > maxSubgraphDepth) fail('E_NESTING', 'subgraphs', 'Subgraphs are nested more than 4 deep');
+    if (top.nodes > maxGraphNodes)
+      fail('E_SCHEMA', 'graph', 'More than 4096 nodes once every subgraph is copied into place');
+  }
+
+  // ---- Feedback
+
+  // The shortest delay the setting can take, in samples at the lowest sample rate.
+  function shortestDelay(node: GraphNode, name: string): number {
+    const spec = catalog.blocks[node.type]!.settings[name]!;
+    const setting = lookUp(node.settings, name);
+    let value = Number(spec.default);
+    let unit = spec.unit;
+    if (setting) {
+      // Even 1/64t lasts longer than one step at any tempo a host offers.
+      if ('beats' in setting) return feedbackStepSamples;
+      if ('const' in setting) value = Number(setting.const);
+      if ('param' in setting) {
+        const parameter = graph.parameters.find(({ id }) => id === setting.param);
+        if (parameter && 'min' in parameter) ({ min: value, unit } = parameter);
+      }
+    }
+    if (unit === 's') value *= 1000;
+    value = Math.max(value, spec.min ?? 0); // The engine clamps parameters to the setting's range.
+    return spec.unit === 'samples' ? value : (value * lowestSampleRate) / 1000;
+  }
+
+  function delaysOneStep(node: GraphNode): boolean {
+    const names = lookUp({ delay: ['time', 'timeRight'], comb: ['delay'], delaySamples: ['samples'] }, node.type);
+    return names !== undefined && names.every((name) => shortestDelay(node, name) >= feedbackStepSamples);
+  }
+
+  // True when the subgraph has a long enough delay and no path from sub_in to sub_out avoids one.
+  function guaranteesDelay({ nodes, edges }: Scope): boolean {
+    const delays = new Set(nodes.filter(delaysOneStep).map(({ id }) => id));
+    if (delays.size === 0) return false;
+    const targets = targetsByNode(edges);
+    const seen = new Set(['sub_in']);
+    for (const id of seen) {
+      if (id === 'sub_out') return false;
+      for (const target of targets.get(id) ?? []) if (!delays.has(target)) seen.add(target);
+    }
+    return true;
+  }
+
+  function checkFeedback({ nodes }: Scope, path: string): void {
+    nodes.forEach((node, index) => {
+      if (node.type !== 'feedback') return;
+      const subgraph = subgraphs.find(({ id }) => id === findConst(node, 'subgraph'));
+      if (subgraph && !guaranteesDelay(subgraph))
+        fail(
+          'E_FEEDBACK_DELAY',
+          `${path}.nodes[${index}]`,
+          'Every path through a feedback subgraph needs a delay of at least 32 samples',
+        );
+    });
+  }
+
+  // ---- Streams
+
+  function checkStreams(): void {
+    const nodes = new Map(scopes.flatMap(({ scope }) => scope.nodes).map((node) => [node.id, node]));
+    (graph.streams ?? []).forEach((stream, index) => {
+      const at = `streams[${index}]`;
+      const node = nodes.get(stream.node);
+      if (!node) return fail('E_PARAM_REF', `${at}.node`, `No such node: ${stream.node}`);
+      if (streamKind(node.type) !== stream.kind)
+        return fail('E_SCHEMA', `${at}.kind`, `${node.type} does not produce this kind of stream`);
+      if (stream.kind !== 'spectrum') return;
+      // A parameter may pick the size, and then the default counts.
+      const size = String(findConst(node, 'fftSize') ?? catalog.blocks[node.type]!.settings['fftSize']!.default);
+      if (String(stream.size) !== size)
+        fail('E_SCHEMA', `${at}.size`, `Must equal the analyzer's fftSize, ${size}`);
+    });
+  }
+}
+
+export function splitEnd(end: string): [node: string, port: string] {
+  const colon = end.indexOf(':');
+  return [end.slice(0, colon), end.slice(colon + 1)];
+}
+
+function findConst(node: GraphNode, name: string) {
+  const setting = lookUp(node.settings, name);
+  return setting && 'const' in setting ? setting.const : undefined;
+}
+
+function targetsByNode(edges: Edge[]): Map<string, string[]> {
+  const targets = new Map<string, string[]>();
+  for (const { from, to } of edges) {
+    const [id] = splitEnd(from);
+    const list = targets.get(id) ?? [];
+    list.push(splitEnd(to)[0]);
+    targets.set(id, list);
+  }
+  return targets;
+}
+
+// Removes nodes without unprocessed inputs until none are left. A loop never runs out of inputs.
+function hasCycle(nodes: GraphNode[], edges: Edge[]): boolean {
+  const inputs = new Map(nodes.map(({ id }) => [id, 0]));
+  const inside = edges.filter(({ from, to }) => inputs.has(splitEnd(from)[0]) && inputs.has(splitEnd(to)[0]));
+  const targets = targetsByNode(inside);
+  for (const { to } of inside) inputs.set(splitEnd(to)[0], inputs.get(splitEnd(to)[0])! + 1);
+  const ready = [...inputs].filter(([, count]) => count === 0).map(([id]) => id);
+  let done = 0;
+  for (let id = ready.pop(); id !== undefined; id = ready.pop()) {
+    ++done;
+    for (const target of targets.get(id) ?? []) {
+      const left = inputs.get(target)! - 1;
+      inputs.set(target, left);
+      if (left === 0) ready.push(target);
+    }
+  }
+  return done !== nodes.length;
+}

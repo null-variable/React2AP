@@ -1,0 +1,34 @@
+{
+  "name": "@react2ap/sdk",
+  "version": "0.1.0",
+  "description": "Build audio plugins from TypeScript declarations and web screens",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/null-variable/React2AP.git",
+    "directory": "packages/sdk"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": ["dist"],
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    },
+    "./parameters": {
+      "types": "./dist/parameters/index.d.ts",
+      "default": "./dist/parameters/index.js"
+    },
+    "./dsp": {
+      "types": "./dist/dsp/index.d.ts",
+      "default": "./dist/dsp/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  }
+}
