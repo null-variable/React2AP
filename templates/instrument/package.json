@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "react2ap dev",
     "build": "react2ap build",
+    "installer": "react2ap build --json | node installer/windows.js",
     "test": "react2ap test",
     "typecheck": "react2ap check && tsc"
   },

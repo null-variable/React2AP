@@ -46,7 +46,7 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
     expect(made.stdout).toContain('cd warm-filter\n  npm install\n  npm run dev');
     const folder = join(parent, 'warm-filter');
     expect(readdirSync(folder).sort()).toEqual(
-      ['.gitignore', 'package.json', 'plugin.config.ts', 'src', ...(tests.length > 0 ? ['tests'] : []), 'tsconfig.json'],
+      ['.gitignore', 'installer', 'package.json', 'plugin.config.ts', 'src', ...(tests.length > 0 ? ['tests'] : []), 'tsconfig.json'],
     );
     const { name, dependencies } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
     const { version } = JSON.parse(readFileSync(join(packages, 'sdk/package.json'), 'utf8'));
@@ -65,6 +65,42 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
     const types = spawnSync(join(modules, '.bin/tsc'), [], { cwd: folder, encoding: 'utf8' });
     expect({ status: types.status, output: types.stdout }).toEqual({ status: 0, output: '' });
   }, 60_000);
+
+  // Installs a plugin on the computer for a moment, so not on that of a developer.
+  test.if(process.platform === 'win32' && process.env['CI'] !== undefined)('the installer for Windows installs and removes the plugin', async () => {
+    const parent = makeFolder();
+    expect(run(parent, ['warm-filter', '--vendor', `Bob's "Café" {Co}`]).status).toBe(0);
+    const folder = join(parent, 'warm-filter');
+    for (const scope of ['@react2ap', '@types']) mkdirSync(join(folder, 'node_modules', scope), { recursive: true });
+    symlinkSync(join(packages, 'sdk'), join(folder, 'node_modules/@react2ap/sdk'), 'junction');
+    for (const module of ['react', 'react-dom']) symlinkSync(join(modules, module), join(folder, 'node_modules', module), 'junction');
+    if (!existsSync(join(engine, 'plugins'))) symlinkSync(join(coreFolder, 'build/release'), join(engine, 'plugins'), 'junction');
+
+    const built = run(folder, ['build', '--json', '--skip-tests'], sdkCommand);
+    expect(built.status).toBe(0);
+    const made = spawnSync(runtime, ['installer/windows.js'], { cwd: folder, input: built.stdout, encoding: 'utf8' });
+    expect({ status: made.status, output: made.status === 0 ? '' : made.stdout + made.stderr }).toEqual({ status: 0, output: '' });
+
+    const silent = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'];
+    const common = process.env['CommonProgramFiles']!;
+    const clap = join(common, 'CLAP/Warm Filter');
+    const vst3 = join(common, 'VST3/Warm Filter.vst3');
+    const leftover = join(clap, 'Resources/old.txt');
+    mkdirSync(join(clap, 'Resources'), { recursive: true });
+    writeFileSync(leftover, '');
+    expect(spawnSync(join(folder, 'dist/Warm Filter 1.0.0 Setup.exe'), silent).status).toBe(0);
+    expect(existsSync(leftover)).toBe(false);
+    const graph = readFileSync(join(folder, '.react2ap/graph.json'), 'utf8');
+    expect(readFileSync(join(clap, 'Resources/graph.json'), 'utf8')).toBe(graph);
+    expect(readFileSync(join(vst3, 'Contents/Resources/graph.json'), 'utf8')).toBe(graph);
+    expect(existsSync(join(clap, 'Warm Filter.clap'))).toBe(true);
+    expect(existsSync(join(vst3, 'Contents/x86_64-win/Warm Filter.vst3'))).toBe(true);
+
+    const { id } = JSON.parse(graph).plugin;
+    expect(spawnSync(join(process.env['ProgramFiles']!, id, 'unins000.exe'), silent).status).toBe(0);
+    for (const end = performance.now() + 20_000; existsSync(clap) || existsSync(vst3); await Bun.sleep(100))
+      if (performance.now() > end) throw new Error('The plugin is still installed');
+  }, 180_000);
 
   test('the next steps are for the tool that ran it', () => {
     const { stdout } = run(makeFolder(), ['.'], command, 'bun/1.4.2 npm/? node/v24.0.0');

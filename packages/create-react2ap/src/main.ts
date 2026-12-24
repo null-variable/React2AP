@@ -40,7 +40,8 @@ const quote = (text: string) => `'${text.replace(/[\\']/g, '\\$&')}'`;
 
 function writeProject(folder: string, template: string, name: string, vendor: string): void {
   mkdirSync(folder, { recursive: true });
-  cpSync(fileURLToPath(new URL(`./templates/${template}`, import.meta.url)), folder, { recursive: true });
+  for (const part of ['shared', template])
+    cpSync(fileURLToPath(new URL(`./templates/${part}`, import.meta.url)), folder, { recursive: true });
   // npm leaves files with the real name out of packages.
   renameSync(join(folder, '_gitignore'), join(folder, '.gitignore'));
 
