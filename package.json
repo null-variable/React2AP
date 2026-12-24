@@ -4,13 +4,14 @@
   "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "examples/*"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p packages/sdk && tsc --noEmit -p packages/create-react2ap",
     "test": "bun run build && bun test --isolate",
-    "check": "bun run typecheck && depcruise --config .dependency-cruiser.cjs packages/sdk/src && bun packages/sdk/scripts/generate-blocks.ts --check",
-    "generate": "bun packages/sdk/scripts/generate-blocks.ts",
+    "check": "bun run typecheck && depcruise --config .dependency-cruiser.cjs packages/sdk/src && bun packages/sdk/scripts/generate-blocks.ts --check && bun packages/sdk/scripts/generate-block-docs.ts --check",
+    "generate": "bun packages/sdk/scripts/generate-blocks.ts && bun packages/sdk/scripts/generate-block-docs.ts",
     "build": "bun run --cwd packages/sdk build && bun run --cwd packages/create-react2ap build"
   },
   "devDependencies": {

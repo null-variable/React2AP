@@ -47,6 +47,19 @@ With bun it is `bun create react2ap my-plugin`. The templates are `effect`, `ins
 | `npm test` | checks the plugin's sound |
 | `npm run build` | makes the plugins in `dist/` |
 
+## Documentation
+
+| Page | Contents |
+| --- | --- |
+| [Plugin](docs/plugin.md) | the declaration: parameters, buses, resources, presets and new versions |
+| [Sound](docs/sound.md) | connecting blocks, instruments and modulation |
+| [Blocks](docs/blocks.md) | all blocks and their settings |
+| [Screen](docs/screen.md) | React hooks and the functions behind them |
+| [Testing](docs/testing.md) | tests of the sound and the screen |
+| [Commands](docs/commands.md) | the `react2ap` command, signing and installers |
+
+Two complete plugins are in `examples/`: a [shimmer delay](examples/shimmer-delay) and a [poly synth](examples/poly-synth).
+
 ## Requirements
 
 - Node 20.19 or later, 22.12 or later, or bun 1.1 or later

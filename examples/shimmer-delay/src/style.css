@@ -1,0 +1,47 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  color: #e8e8ea;
+  background: #1c1c20;
+}
+
+body {
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+main {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 16px 24px;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+}
+
+canvas {
+  width: 100%;
+  height: 140px;
+  border-radius: 4px;
+  background: #26262b;
+}
+
+label {
+  display: grid;
+  grid-template-columns: 64px 1fr 80px;
+  align-items: center;
+  gap: 12px;
+}
+
+input {
+  margin: 0;
+  accent-color: #b48cff;
+}
+
+output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #a0a0a8;
+}

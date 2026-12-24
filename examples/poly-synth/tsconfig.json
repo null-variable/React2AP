@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": [],
+    "strict": true,
+    "noUncheckedSideEffectImports": false,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["plugin.config.ts", "src", "tests", ".react2ap/types.d.ts"]
+}

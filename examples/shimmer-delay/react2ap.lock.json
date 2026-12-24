@@ -1,0 +1,37 @@
+{
+  "formats": {
+    "clap": {
+      "id": "com.example.shimmer-delay"
+    },
+    "vst3": {
+      "classId": "27748014766151D5813D3E40744DE9D0"
+    },
+    "au": {
+      "type": "aufx",
+      "subtype": "BvE2",
+      "manufacturer": "Exam"
+    }
+  },
+  "parameters": {
+    "amount": 2005257801,
+    "bypass": 1573592237,
+    "interval": 1323140472,
+    "output": 2041138948,
+    "repeats": 1762264091,
+    "space": 894689925,
+    "time": 1564253156,
+    "tone": 1550929537
+  },
+  "blocks": {
+    "blend": 1,
+    "darken": 1,
+    "echo": 1,
+    "input_main": 1,
+    "loop": 1,
+    "output_main": 1,
+    "rise": 1,
+    "room": 1,
+    "spectrum": 1,
+    "volume": 1
+  }
+}

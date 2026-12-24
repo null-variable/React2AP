@@ -1,0 +1,22 @@
+{
+  "name": "shimmer-delay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "react2ap dev",
+    "build": "react2ap build",
+    "test": "react2ap test",
+    "typecheck": "react2ap check && tsc"
+  },
+  "dependencies": {
+    "@react2ap/sdk": "^0.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  }
+}

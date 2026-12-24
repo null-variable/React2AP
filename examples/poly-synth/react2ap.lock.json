@@ -1,0 +1,46 @@
+{
+  "formats": {
+    "clap": {
+      "id": "com.example.poly-synth"
+    },
+    "vst3": {
+      "classId": "5456BC59C2E95E87BD4A51484C061F9E"
+    },
+    "au": {
+      "type": "aumu",
+      "subtype": "QyqF",
+      "manufacturer": "Exam"
+    }
+  },
+  "parameters": {
+    "attack": 1167440125,
+    "cutoff": 1801646368,
+    "decay": 1393943901,
+    "detune": 996138284,
+    "output": 2041138948,
+    "release": 272019070,
+    "resonance": 958726815,
+    "shape": 499374374,
+    "space": 894689925,
+    "sustain": 1103988874,
+    "sweepAmount": 1617229831,
+    "vibratoDepth": 1591471915
+  },
+  "blocks": {
+    "input_midi": 1,
+    "keys": 1,
+    "level": 1,
+    "loudness": 1,
+    "lowpass": 1,
+    "output_main": 1,
+    "pitch": 1,
+    "room": 1,
+    "shaper": 1,
+    "sub": 1,
+    "sweep": 1,
+    "vibrato": 1,
+    "volume": 1,
+    "wave": 1,
+    "width": 1
+  }
+}

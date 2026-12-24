@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.react2ap/
 .codegraph/
 .DS_Store
 # Copied from React2AP-core when the package is made.

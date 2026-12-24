@@ -1,0 +1,89 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  color: #e8e8ea;
+  background: #1c1c20;
+}
+
+body {
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+main {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 24px;
+  display: grid;
+  align-content: center;
+  gap: 24px;
+}
+
+section {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.knob {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.knob output {
+  font-variant-numeric: tabular-nums;
+  color: #a0a0a8;
+}
+
+.dial {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #303036;
+  cursor: grab;
+}
+
+.dial:focus-visible {
+  outline: 2px solid #5b9dff;
+  outline-offset: 2px;
+}
+
+.pointer {
+  height: 100%;
+  background: linear-gradient(#5b9dff, #5b9dff) center 4px / 3px 14px no-repeat;
+}
+
+.shape {
+  display: flex;
+  gap: 8px;
+}
+
+.shape button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  background: #303036;
+}
+
+.shape button[aria-pressed='true'] {
+  color: #101014;
+  background: #5b9dff;
+}
+
+.level {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #303036;
+}
+
+.level div {
+  height: 100%;
+  background: #5b9dff;
+  transform: scaleX(0);
+  transform-origin: left;
+}
