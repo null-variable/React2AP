@@ -26,8 +26,8 @@ export function beats(length: NoteLength): Beats {
 /**
  * Moves a setting around `base` with a modulation source such as `lfo()`. `amount` is a share of the setting's whole
  * range from -1 to 1, or the id of a parameter without a unit. Another `modulate` as the base adds its source.
- * `envelopeFollower`, `meter` and `correlation` hear the place where they are connected. The other sources are not
- * connected. A source used by several settings stays one source.
+ * `envelopeFollower`, `pitchDetect`, `meter` and `correlation` hear the place where they are connected. The other
+ * sources are not connected. A source used by several settings stays one source.
  */
 export function modulate(base: Setting<number> | Beats | Mod, source: Node, amount: number | ParamName): Mod {
   return { ref: 'mod', base, source, amount };

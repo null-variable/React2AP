@@ -85,7 +85,10 @@ function writeBlock(name: string, block: BlockSpec): string {
   }
   for (const [setting, spec] of settings)
     if (setting !== block.countSetting && spec.minCount === undefined) fields += field(setting, spec);
-  if (block.ports['sidechain']) fields += '  /** Heard by the detector instead of the input. */\n  sidechain?: Node;\n';
+  if (block.ports['sidechain']) {
+    const use = name === 'vocoder' ? 'The carrier. White noise without it.' : 'Heard by the detector instead of the input.';
+    fields += `  /** ${use} */\n  sidechain?: Node;\n`;
+  }
   if (isAnalysisBlock(name))
     fields += '  /** The id under which the screen receives the data. The id of the node by default. */\n  stream?: string;\n';
   if (streamKind(name, block) === 'modValue')

@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: null-variable/React2AP-core
-          ref: cdfadda9dfe615a15f38d9cab348791d0a9b001e
+          ref: ff2395481ac52fc477c0f3d772810e0924ed89c0
           path: React2AP-core
       - name: Build the runner
         working-directory: React2AP-core

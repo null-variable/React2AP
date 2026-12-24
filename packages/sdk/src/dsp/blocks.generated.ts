@@ -728,6 +728,147 @@ export function voice(options: VoiceOptions = {}): Node {
   return block('voice', options);
 }
 
+export interface VocoderOptions extends CommonOptions {
+  /** Default "16". */
+  bands?: '8' | '16' | '24' | '32' | '40' | 8 | 16 | 24 | 32 | 40;
+  /** 40 to 1000 Hz, default 100. */
+  lowFrequency?: number;
+  /** 2000 to 16000 Hz, default 8000. */
+  highFrequency?: number;
+  /** 25 to 200 %, default 100. */
+  width?: Setting<number> | Mod;
+  /** -24 to 24 semitones, default 0. */
+  formant?: Setting<number> | Mod;
+  /** 0.1 to 500 ms, default 5. */
+  attack?: Setting<number> | Mod;
+  /** 1 to 5000 ms, default 50. */
+  release?: Setting<number> | Mod;
+  /** 0 to 100 %, default 20. */
+  sibilance?: Setting<number> | Mod;
+  /** The carrier. White noise without it. */
+  sidechain?: Node;
+}
+
+export function vocoder(options: VocoderOptions = {}): Node {
+  return block('vocoder', options);
+}
+
+export interface PitchDetectOptions extends CommonOptions {
+  /** Default "pitch". */
+  source?: 'pitch' | 'confidence';
+  /** Default "mid". */
+  range?: 'low' | 'mid' | 'high';
+  /** 0 to 100 %, default 80. */
+  threshold?: Setting<number>;
+  /** 0 to 500 ms, default 10. */
+  glide?: Setting<number>;
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function pitchDetect(options: PitchDetectOptions = {}): Node {
+  return block('pitchDetect', options);
+}
+
+export interface PitchShiftOptions extends CommonOptions {
+  /** -24 to 24 semitones, default 0. */
+  semitones?: Setting<number> | Mod;
+  /** -100 to 100 cents, default 0. */
+  fine?: Setting<number> | Mod;
+  /** Default "poly", changes the latency. */
+  mode?: Setting<'poly' | 'mono' | 'instant'>;
+  /** Default "mid", changes the latency. */
+  range?: Setting<'low' | 'mid' | 'high'>;
+  /** Default false. */
+  preserveFormants?: Setting<boolean>;
+}
+
+export function pitchShift(options: PitchShiftOptions = {}): Node {
+  return block('pitchShift', options);
+}
+
+export interface FormantShiftOptions extends CommonOptions {
+  /** -12 to 12 semitones, default 0. */
+  semitones?: Setting<number> | Mod;
+  /** Default "mono", changes the latency. */
+  mode?: Setting<'poly' | 'mono'>;
+  /** Default "mid", changes the latency. */
+  range?: Setting<'low' | 'mid' | 'high'>;
+}
+
+export function formantShift(options: FormantShiftOptions = {}): Node {
+  return block('formantShift', options);
+}
+
+export interface PitchCorrectOptions extends CommonOptions {
+  /** Default "C". */
+  root?: Setting<'C' | 'C#' | 'D' | 'D#' | 'E' | 'F' | 'F#' | 'G' | 'G#' | 'A' | 'A#' | 'B'>;
+  /** Default "chromatic". */
+  scale?: Setting<'chromatic' | 'major' | 'minor' | 'harmonicMinor' | 'melodicMinor' | 'dorian' | 'phrygian' | 'lydian' | 'mixolydian' | 'locrian' | 'majorPentatonic' | 'minorPentatonic' | 'blues' | 'wholeTone'>;
+  /** 0 to 500 ms, default 20. */
+  speed?: Setting<number> | Mod;
+  /** 0 to 100 %, default 100. */
+  amount?: Setting<number> | Mod;
+  /** 0 to 50 cents, default 0. */
+  tolerance?: Setting<number>;
+  /** 400 to 480 Hz, default 440. */
+  reference?: Setting<number>;
+  /** Default "mid", changes the latency. */
+  range?: Setting<'low' | 'mid' | 'high'>;
+}
+
+export function pitchCorrect(options: PitchCorrectOptions = {}): Node {
+  return block('pitchCorrect', options);
+}
+
+export interface GranularOptions extends CommonOptions {
+  /** 5 to 500 ms, default 80. */
+  size?: Setting<number> | Beats | Mod;
+  /** 0.5 to 200 Hz, default 25. */
+  density?: Setting<number> | Beats | Mod;
+  /** 0 to 2000 ms, default 0. */
+  position?: Setting<number> | Beats | Mod;
+  /** 0 to 500 ms, default 20. */
+  positionJitter?: Setting<number> | Mod;
+  /** -24 to 24 semitones, default 0. */
+  pitch?: Setting<number> | Mod;
+  /** 0 to 12 semitones, default 0. */
+  pitchJitter?: Setting<number> | Mod;
+  /** 0 to 100 %, default 0. */
+  timingJitter?: Setting<number> | Mod;
+  /** 0 to 100 %, default 50. */
+  spread?: Setting<number> | Mod;
+  /** 0 to 100 %, default 0. */
+  reverse?: Setting<number> | Mod;
+  /** Default "hann". */
+  shape?: Setting<'hann' | 'triangle' | 'flat'>;
+  /** Default false. */
+  freeze?: Setting<boolean>;
+  /** 0 to 65535, default 0. */
+  seed?: number;
+}
+
+export function granular(options: GranularOptions = {}): Node {
+  return block('granular', options);
+}
+
+export interface SpectralOptions extends CommonOptions {
+  /** Default "2048", changes the latency. */
+  fftSize?: Setting<'1024' | '2048' | '4096' | '8192' | 1024 | 2048 | 4096 | 8192>;
+  /** -120 to 0 dB, default -120. */
+  threshold?: Setting<number> | Mod;
+  /** 0 to 120 dB, default 60. */
+  reduction?: Setting<number> | Mod;
+  /** 0 to 5000 ms, default 0. */
+  blur?: Setting<number> | Mod;
+  /** Default false. */
+  freeze?: Setting<boolean>;
+}
+
+export function spectral(options: SpectralOptions = {}): Node {
+  return block('spectral', options);
+}
+
 export interface OscillatorOptions extends CommonOptions {
   /** -48 to 48 semitones, default 0. */
   transpose?: Setting<number> | Mod;

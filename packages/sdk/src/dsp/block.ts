@@ -26,7 +26,7 @@ type Group = Readonly<Record<string, SettingInput | undefined>>;
 export function block(type: string, options: NodeOptions): Node {
   const { id, bypass, version, stream, gainReduction, sidechain, ...rest } = options;
   const { bands, zones, steps, notes, ...settings } = rest as Record<string, SettingInput | undefined> & {
-    bands?: readonly Group[];
+    bands?: readonly Group[] | number | string;
     zones?: readonly Group[];
     steps?: readonly SettingInput[];
     notes?: readonly SettingInput[];
@@ -46,7 +46,9 @@ export function block(type: string, options: NodeOptions): Node {
       settings[`${prefix}${index + 1}`] = value;
     });
   };
-  addGroups('band', bands);
+  // The vocoder's bands are a plain number.
+  if (typeof bands === 'object') addGroups('band', bands);
+  else if (bands !== undefined) settings['bands'] = bands;
   addGroups('zone', zones);
   addList('step', steps);
   addList('note', notes);

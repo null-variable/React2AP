@@ -35,6 +35,8 @@ import {
   output,
   oversample,
   parallel,
+  pitchDetect,
+  pitchShift,
   resource,
   sampler,
   saturator,
@@ -43,6 +45,7 @@ import {
   split,
   stepSequencer,
   transpose,
+  vocoder,
   voice,
   voices,
 } from '../src/dsp/index.ts';
@@ -483,4 +486,33 @@ test('names come from ids, and a wide linear frequency range gives a warning', (
   const { graph, warnings } = build(filter({ id: 'cut', frequency: 'lowCut' }), { parameters: { lowCut } });
   expect(graph.parameters[1]!.name).toBe('Low Cut');
   expect(warnings).toEqual(['Parameter lowCut covers a wide frequency range on a linear scale']);
+});
+
+test('the vocoder takes its number of bands and its carrier', () => {
+  const buses: PluginDeclaration['buses'] = [
+    { id: 'main', direction: 'in', kind: 'audio' },
+    { id: 'sidechain', direction: 'in', kind: 'audio' },
+    { id: 'main', direction: 'out', kind: 'audio' },
+  ];
+  const { graph, problems } = build(vocoder({ id: 'robot', bands: 24, sidechain: sidechain() }), { buses });
+  expect(problems).toEqual([]);
+  expect(graph.graph.nodes.find(({ id }) => id === 'robot')!.settings).toEqual({ bands: { const: 24 } });
+  expect(edgesOf(graph.graph)).toContain('input_sidechain:out > robot:sidechain');
+});
+
+test('a detected pitch moves settings and reaches the screen', () => {
+  const sung = pitchDetect({ id: 'sung', range: 'low', stream: 'note' });
+  const level = gain({ id: 'level', db: modulate(-6, sung, 0.1) });
+  const { graph, problems } = build(chain(sung, level));
+  expect(problems).toEqual([]);
+  expect(edgesOf(graph.graph)).toContain('sung:out > level:in');
+  expect(graph.streams).toEqual([{ id: 'note', node: 'sung', kind: 'modValue' }]);
+  expect(codesOf(build(level))).toEqual(['E_PARAM_REF']);
+});
+
+test('the mode of a pitch shifter cannot be automated', () => {
+  const options = { options: ['poly', 'mono', 'instant'], defaultValue: 'mono' } as const;
+  const shifter = pitchShift({ mode: 'mode' });
+  expect(codesOf(build(shifter, { parameters: { mode: choice({ ...options, automatable: false }) } }))).toEqual([]);
+  expect(codesOf(build(shifter, { parameters: { mode: choice(options) } }))).not.toEqual([]);
 });
