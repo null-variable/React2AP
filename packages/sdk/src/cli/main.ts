@@ -156,7 +156,8 @@ async function run(args: string[]): Promise<number> {
       console.log(values.json ? JSON.stringify({ ok: true, ...info }) : describeInfo(info));
       return 0;
     }
-    const root = realpathSync(process.cwd());
+    // The native one also turns the short names of Windows, such as RUNNER~1, into the long ones that Vite uses.
+    const root = realpathSync.native(process.cwd());
     if (command === 'dev') {
       const result = await startDev(root, version, {
         target: mock ? 'mock' : values.format === undefined ? 'host' : (formats[0] as BundleFormat),

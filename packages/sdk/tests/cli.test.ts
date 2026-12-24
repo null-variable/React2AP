@@ -1,7 +1,7 @@
 // Runs the built command in projects of its own, on both runtimes.
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type { Readable } from 'node:stream';
 import { basename, delimiter, join } from 'node:path';
@@ -823,8 +823,9 @@ exit $(cat close)
     };
     const made = build();
     expect(made).toMatchObject({ status: 0, ok: true, problems: [] });
-    const clap = join(folder, 'dist/A_B_/A_B..clap');
-    const vst3 = join(folder, 'dist/A_B..vst3');
+    const dist = join(realpathSync.native(folder), 'dist');
+    const clap = join(dist, 'A_B_/A_B..clap');
+    const vst3 = join(dist, 'A_B..vst3');
     expect(made.bundles.map(({ file }: { file: string }) => file)).toEqual([clap, vst3]);
     expect(statSync(clap).isFile()).toBe(true);
     expect(statSync(join(vst3, 'Contents/x86_64-win/A_B..vst3')).isFile()).toBe(true);
@@ -865,10 +866,11 @@ exit $(cat close)
       expect(await nextResult()).toMatchObject({ ok: true });
       writeFileSync(join(folder, 'plugin.config.ts'), readFileSync(join(folder, 'plugin.config.ts'), 'utf8').replace('max: 12', 'max: 6'));
       expect(await nextResult()).toMatchObject({ ok: true });
-      // Asks the window to close, which works once there is one.
-      const close = () => spawnSync('taskkill', ['/IM', 'react2ap_devhost.exe']).status === 0;
-      for (const end = performance.now() + 20_000; !close(); await Bun.sleep(200))
-        if (performance.now() > end) throw new Error('The host has no window');
+      // Asks the window to close until there is one that does.
+      for (const end = performance.now() + 30_000; server.exitCode === null; await Bun.sleep(500)) {
+        const { stdout, stderr } = spawnSync('taskkill', ['/IM', 'react2ap_devhost.exe'], { encoding: 'utf8' });
+        if (performance.now() > end) throw new Error(`The command does not end. taskkill says: ${stdout}${stderr}`);
+      }
       expect(await ended).toBe(0);
     } finally {
       server.kill();
