@@ -835,6 +835,51 @@ export function noise(options: NoiseOptions = {}): Node {
   return block('noise', options);
 }
 
+export interface SamplerZone {
+  sample?: ResourceRef;
+  /** 0 to 127, default 60. */
+  root?: number;
+  /** 0 to 127, default 0. */
+  keyLow?: number;
+  /** 0 to 127, default 127. */
+  keyHigh?: number;
+  /** 1 to 127, default 1. */
+  velocityLow?: number;
+  /** 1 to 127, default 127. */
+  velocityHigh?: number;
+  /** -60 to 24 dB, default 0. */
+  gain?: Setting<number>;
+}
+
+export interface SamplerOptions extends CommonOptions {
+  /** 1 to 64 zones. */
+  zones?: readonly SamplerZone[];
+  /** -48 to 48 semitones, default 0. */
+  transpose?: Setting<number> | Mod;
+  /** -100 to 100 cents, default 0. */
+  fine?: Setting<number> | Mod;
+  /** Default true. */
+  keyTrack?: Setting<boolean>;
+  /** -120 to 12 dB, default -12. */
+  level?: Setting<number> | Mod;
+  /** Default "normal". */
+  playback?: Setting<'normal' | 'loop' | 'oneShot'>;
+  /** 0 to 100 %, default 0. */
+  start?: Setting<number>;
+  /** 0 to 100 %, default 0. */
+  loopStart?: Setting<number>;
+  /** 0 to 100 %, default 100. */
+  loopEnd?: Setting<number>;
+  /** 0 to 500 ms, default 10. */
+  loopCrossfade?: Setting<number>;
+  /** Default false. */
+  reverse?: Setting<boolean>;
+}
+
+export function sampler(options: SamplerOptions = {}): Node {
+  return block('sampler', options);
+}
+
 export interface AnalyzerOptions extends CommonOptions {
   /** Default "2048". */
   fftSize?: '512' | '1024' | '2048' | '4096' | '8192' | '16384' | 512 | 1024 | 2048 | 4096 | 8192 | 16384;

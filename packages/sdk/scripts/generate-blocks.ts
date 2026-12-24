@@ -71,14 +71,16 @@ function writeBlock(name: string, block: BlockSpec): string {
     fields += `  /** ${steps.min} to ${steps.max} steps, each ${step.min} to ${step.max} ${step.unit}. */\n`;
     fields += `  steps?: readonly (${settingType(step)})[];\n`;
   } else if (block.countSetting) {
-    if (block.countSetting !== 'bands') throw new Error(`${name}: only bands and steps can be numbered`);
-    text += `export interface ${title}Band {\n`;
+    const groups = block.countSetting;
+    if (groups !== 'bands' && groups !== 'zones') throw new Error(`${name}: ${groups} cannot be numbered`);
+    const group = groups.slice(0, -1);
+    text += `export interface ${title}${capitalize(group)} {\n`;
     for (const [setting, spec] of settings)
-      if (setting.startsWith('band1') && spec.minCount === 1)
-        text += field(uncapitalize(setting.slice('band1'.length)), spec);
+      if (setting.startsWith(`${group}1`) && spec.minCount === 1)
+        text += field(uncapitalize(setting.slice(group.length + 1)), spec);
     text += '}\n\n';
-    const { min, max } = block.settings['bands']!;
-    fields += `  /** ${min} to ${max} bands. */\n  bands?: readonly ${title}Band[];\n`;
+    const { min, max } = block.settings[groups]!;
+    fields += `  /** ${min} to ${max} ${groups}. */\n  ${groups}?: readonly ${title}${capitalize(group)}[];\n`;
   }
   for (const [setting, spec] of settings)
     if (setting !== block.countSetting && spec.minCount === undefined) fields += field(setting, spec);

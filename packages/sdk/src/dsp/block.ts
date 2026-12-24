@@ -17,25 +17,29 @@ interface NodeOptions extends CommonOptions {
   sidechain?: Node;
 }
 
-type Band = Readonly<Record<string, SettingInput | undefined>>;
+type Group = Readonly<Record<string, SettingInput | undefined>>;
 
 /**
- * Makes the node of a block. A list of bands becomes the settings band1Type, band1Gain and so on, a list of steps
- * the settings step1, step2 and so on.
+ * Makes the node of a block. A list of bands becomes the settings band1Type, band1Gain and so on, a list of zones
+ * the settings zone1Sample, zone1Root and so on, and a list of steps the settings step1, step2 and so on.
  */
 export function block(type: string, options: NodeOptions): Node {
   const { id, bypass, version, stream, gainReduction, sidechain, ...rest } = options;
-  const { bands, steps, ...settings } = rest as Record<string, SettingInput | undefined> & {
-    bands?: readonly Band[];
+  const { bands, zones, steps, ...settings } = rest as Record<string, SettingInput | undefined> & {
+    bands?: readonly Group[];
+    zones?: readonly Group[];
     steps?: readonly SettingInput[];
   };
-  if (bands) {
-    settings['bands'] = bands.length;
-    bands.forEach((band, index) => {
-      for (const [name, value] of Object.entries(band))
-        settings[`band${index + 1}${name.charAt(0).toUpperCase()}${name.slice(1)}`] = value;
+  const addGroups = (prefix: string, groups: readonly Group[] | undefined) => {
+    if (!groups) return;
+    settings[`${prefix}s`] = groups.length;
+    groups.forEach((group, index) => {
+      for (const [name, value] of Object.entries(group))
+        settings[`${prefix}${index + 1}${name.charAt(0).toUpperCase()}${name.slice(1)}`] = value;
     });
-  }
+  };
+  addGroups('band', bands);
+  addGroups('zone', zones);
   if (steps) {
     settings['steps'] = steps.length;
     steps.forEach((step, index) => {

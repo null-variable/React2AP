@@ -30,6 +30,7 @@ import {
   oversample,
   parallel,
   resource,
+  sampler,
   saturator,
   select,
   sidechain,
@@ -268,6 +269,19 @@ test('an envelope hears the MIDI input', () => {
   expect(problems).toEqual([]);
   expect(edgesOf(graph.graph)).toContain('input_midi:midiOut > env:midiIn');
   expect(codesOf(build(level))).toContain('E_BUS');
+});
+
+test('zones become numbered settings, and a zone may leave out its sample', () => {
+  const node = sampler({ zones: [{ sample: resource('kick'), keyHigh: 59 }, { root: 72 }], playback: 'oneShot' });
+  expect(node).toMatchObject({
+    type: 'sampler',
+    settings: { zones: 2, zone1Sample: resource('kick'), zone1KeyHigh: 59, zone2Root: 72, playback: 'oneShot' },
+  });
+  const kick = { resources: { kick: { kind: 'sample' } } } as const;
+  const codes = codesOf(build(node, { ...kick, kind: 'instrument' }));
+  expect(codes).not.toContain('E_SCHEMA');
+  expect(codes).not.toContain('E_UNKNOWN_SETTING');
+  expect(codes).not.toContain('E_UNIT');
 });
 
 test('steps become numbered settings, and a source sends its value only when asked', () => {
