@@ -16,7 +16,7 @@ import { upgradeBlocks, type UpgradeResult } from './upgrade.ts';
 /** The options of each command, besides those that all of them have. */
 const commands = new Map<string, string[]>([
   ['dev', ['mock', 'format', 'port']],
-  ['build', ['format', 'skip-tests', 'out']],
+  ['build', ['format', 'skip-tests', 'sign', 'out']],
   ['check', []],
   ['test', ['update', 'filter', 'jobs']],
   ['upgrade-blocks', ['dry-run']],
@@ -36,6 +36,9 @@ commands:
     --format <list>  which ones, such as clap,vst3. By default all that the system can make: clap and vst3, and on
                    macOS also au and auv3
     --skip-tests   do not test it first
+    --sign         sign the bundles in your name. On macOS they are notarized too, with the certificate in
+                   REACT2AP_SIGN_IDENTITY and the notarytool profile in REACT2AP_NOTARY_PROFILE. On Windows the
+                   command in REACT2AP_SIGN_COMMAND gets the path of each file to sign
     --out <dir>    the folder for the bundles, dist by default
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
   test             check the plugin's sound, latency, tail, state and bypass, and compare
@@ -115,6 +118,7 @@ async function run(args: string[]): Promise<number> {
         port: { type: 'string' },
         format: { type: 'string' },
         'skip-tests': { type: 'boolean' },
+        sign: { type: 'boolean' },
         out: { type: 'string' },
         'dry-run': { type: 'boolean' },
         update: { type: 'boolean' },
@@ -171,6 +175,7 @@ async function run(args: string[]): Promise<number> {
       const options = {
         formats: formats as BundleFormat[],
         skipTests: values['skip-tests'] ?? false,
+        sign: values.sign ?? false,
         out: resolve(root, values.out ?? 'dist'),
         quiet: values.json,
       };

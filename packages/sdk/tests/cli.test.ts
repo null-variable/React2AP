@@ -878,6 +878,54 @@ exit $(cat close)
     }
   }, 60_000);
 
+  test.skipIf(process.platform === 'linux')('build --sign signs in the name of the developer', () => {
+    const isWindows = process.platform === 'win32';
+    const engine = linkEngine();
+    const folder = makeProject({ 'plugin.config.ts': config(`gain({ id: 'out', db: 'level' })`) });
+    const build = (variables: Record<string, string>, ...args: string[]) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, REACT2AP_ENGINE: engine, ...variables };
+      delete env['NODE_ENV'];
+      const all = [command, 'build', '--json', '--skip-tests', '--format', 'vst3', ...args];
+      const { status, stdout } = spawnSync(runtime, all, { cwd: folder, env, encoding: 'utf8' });
+      return { status, text: stdout, ...JSON.parse(stdout) };
+    };
+    const none = { REACT2AP_SIGN_IDENTITY: '', REACT2AP_NOTARY_PROFILE: '', REACT2AP_SIGN_COMMAND: '' };
+    const missing = build(none, '--sign');
+    expect(missing).toMatchObject({ status: 1, bundles: [], problems: [{ code: 'E_SIGN' }] });
+    expect(missing.problems[0].message).toContain(isWindows ? 'REACT2AP_SIGN_COMMAND' : 'REACT2AP_NOTARY_PROFILE');
+    expect(existsSync(join(folder, 'dist'))).toBe(false);
+
+    if (isWindows) {
+      // Stands in for signtool: it adds to the file.
+      writeFileSync(join(folder, 'sign.cjs'), `if (process.argv[2] !== 'secret') process.exit(1);
+require('node:fs').appendFileSync(process.argv[3], 'signed');\n`);
+      const program = join(folder, 'dist/Test.vst3/Contents/x86_64-win/Test.vst3');
+      const failed = build({ REACT2AP_SIGN_COMMAND: 'node sign.cjs wrong-secret' }, '--sign');
+      expect(failed).toMatchObject({ status: 1, problems: [{ code: 'E_SIGN' }] });
+      expect(failed.text).not.toContain('wrong-secret');
+      const good = { REACT2AP_SIGN_COMMAND: 'node sign.cjs secret' };
+      expect(build(good, '--sign')).toMatchObject({ status: 0, bundles: [{ unchanged: false }] });
+      expect(readFileSync(program, 'latin1')).toEndWith('signed');
+      expect(build(good, '--sign')).toMatchObject({ status: 0, bundles: [{ unchanged: true }] });
+      expect(readFileSync(join(folder, '.react2ap/cache/build.json'), 'utf8')).not.toContain('secret');
+      expect(build(none)).toMatchObject({ status: 0, bundles: [{ unchanged: false }] });
+      expect(readFileSync(program, 'latin1')).not.toEndWith('signed');
+    } else {
+      // Notarization needs an account. Without one it fails, after the bundle has been signed.
+      const variables = { REACT2AP_SIGN_IDENTITY: '-', REACT2AP_NOTARY_PROFILE: 'react2ap-test-without-account' };
+      const failed = build(variables, '--sign');
+      expect(failed).toMatchObject({ status: 1, problems: [{ code: 'E_SIGN' }] });
+      expect(failed.problems[0].message).toContain('react2ap-test-without-account');
+      const file = join(folder, 'dist/Test.vst3');
+      const signature = () => spawnSync('codesign', ['--display', '--verbose=2', file], { encoding: 'utf8' }).stderr;
+      expect(signature()).toMatch(/flags=.*runtime/);
+      expect(spawnSync('codesign', ['--verify', '--deep', '--strict', file]).status).toBe(0);
+      expect(build(none)).toMatchObject({ status: 0, bundles: [{ unchanged: false }] });
+      expect(signature()).not.toMatch(/flags=.*runtime/);
+    }
+    expect(existsSync(join(folder, '.react2ap/sign'))).toBe(false);
+  }, 120_000);
+
   test('text output and exit codes', () => {
     const folder = makeProject({ 'plugin.config.ts': config(`gain({ db: 100 })`) });
     const { status, stderr } = run(folder, ['check']);

@@ -7,6 +7,7 @@
     "dev": "react2ap dev",
     "build": "react2ap build",
     "installer": "react2ap build --json | node installer/windows.js",
+    "installer:signed": "react2ap build --json --sign | node installer/windows.js --sign",
     "test": "react2ap test",
     "typecheck": "react2ap check && tsc"
   },

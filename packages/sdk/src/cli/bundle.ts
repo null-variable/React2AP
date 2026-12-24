@@ -132,12 +132,17 @@ export function makeBundle(place: BundlePlace, parts: BundleParts): void {
   else makeMacBundle(place.file, parts);
 }
 
-function makeWindowsBundle({ file, whole }: BundlePlace, { format, source, ...parts }: BundleParts): void {
+const windowsFolder = 'Contents/x86_64-win';
+
+/** The program in a bundle for Windows. Hosts look for a file with the name of the bundle. */
+export const findProgram = ({ file }: BundlePlace, format: BundleFormat): string =>
+  format === 'clap' ? file : join(file, windowsFolder, basename(file));
+
+function makeWindowsBundle(place: BundlePlace, { format, source, ...parts }: BundleParts): void {
+  const { file, whole } = place;
   const isFile = format === 'clap';
-  const inner = 'Contents/x86_64-win';
-  // Hosts look for a file with the name of the bundle.
-  const program = isFile ? file : join(file, inner, basename(file));
-  const sourceProgram = isFile ? source : join(source, inner, bundleFormats[format].source);
+  const program = findProgram(place, format);
+  const sourceProgram = isFile ? source : join(source, windowsFolder, bundleFormats[format].source);
   const resources = isFile ? join(whole, 'Resources') : join(file, 'Contents/Resources');
   const remove = (path: string) => {
     try {
@@ -163,7 +168,8 @@ function makeMacBundle(file: string, { format, source, ...parts }: BundleParts):
   cpSync(source, file, { recursive: true });
   writeResources(join(file, bundleFormats[format].plugin, 'Contents/Resources'), parts);
   describeBundle(file, format, (JSON.parse(parts.graph) as Graph).plugin);
-  signBundle(file, format);
+  // That of the engine no longer fits.
+  signBundle(file, format, '-');
 }
 
 type Properties = Record<string, unknown>;
@@ -206,17 +212,17 @@ function describeBundle(bundle: string, format: BundleFormat, plugin: PluginInfo
   }
 }
 
-/** Replaces the signature of the engine, which no longer fits, with one that belongs to nobody. */
-function signBundle(bundle: string, format: BundleFormat): void {
+/** Replaces the signature of a bundle for macOS. The identity `-` belongs to nobody. */
+export function signBundle(bundle: string, format: BundleFormat, identity: string, options: string[] = []): void {
   const sign = (folder: string) =>
     // Without its entitlements, the system does not register an extension.
-    runTool('codesign', ['--sign', '-', '--force', '--preserve-metadata=entitlements', folder]);
+    runTool('codesign', ['--sign', identity, '--force', '--preserve-metadata=entitlements', ...options, folder]);
   // From the inside out, because the outer signature covers the inner one.
   if (format === 'auv3') sign(join(bundle, bundleFormats.auv3.plugin));
   sign(bundle);
 }
 
-function runTool(name: string, args: string[], input?: string): string {
+export function runTool(name: string, args: string[], input?: string): string {
   try {
     return execFileSync(`/usr/bin/${name}`, args, { encoding: 'utf8', input, stdio: 'pipe' });
   } catch (error) {

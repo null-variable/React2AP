@@ -1,6 +1,6 @@
 // Makes the installer for Windows from the result of `react2ap build --json`, which it reads from the standard input.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 const fail = (message) => {
@@ -41,4 +41,15 @@ const places = [process.env['ProgramFiles(x86)'], process.env['ProgramFiles'], j
 const compiler = places.map((place) => join(place ?? '', 'Inno Setup 6', 'ISCC.exe')).find((file) => existsSync(file));
 if (!compiler) fail('Inno Setup 6 is not installed. It is at https://jrsoftware.org/isinfo.php');
 const { status } = spawnSync(compiler, ['/Qp', 'installer\\windows.iss'], { stdio: 'inherit' });
-process.exitCode = status ?? 1;
+if (status !== 0) process.exit(status ?? 1);
+
+if (process.argv.includes('--sign')) {
+  // As `react2ap build --sign` does it for the plugin.
+  const setup = join(dirname(vst3), `${basename(vst3, '.vst3')} ${plugin.version} Setup.exe`);
+  const copy = '.react2ap\\setup.exe'; // The shell reads some characters of a plugin's name in its own way.
+  copyFileSync(setup, copy);
+  const signed = spawnSync(`${process.env['REACT2AP_SIGN_COMMAND']} ${copy}`, { shell: true, stdio: 'inherit' });
+  if (signed.status !== 0) fail('The installer could not be signed');
+  copyFileSync(copy, setup);
+  rmSync(copy);
+}
