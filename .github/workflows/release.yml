@@ -1,0 +1,109 @@
+name: Release
+
+# Packs the four packages of one version and installs them as a user does. They only go to npm with `publish`.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the packages to npm
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # The engines come from the commit that CI tests against, and only when everything passed there.
+      - name: Download the engines
+        run: |
+          core=null-variable/React2AP-core
+          ref=$(grep -m 1 -oE 'ref: [0-9a-f]{40}' .github/workflows/ci.yml | cut -d ' ' -f 2)
+          run=$(gh run list -R $core --workflow ci.yml --commit "$ref" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then echo "::error::CI of $core has not passed for $ref"; exit 1; fi
+          gh run download "$run" -R $core -D engines
+          for name in darwin win32-x64; do
+            mkdir -p "engines/$name/build/package"
+            tar -xzf "engines/engine-$name/engine-$name.tar.gz" -C "engines/$name/build/package"
+          done
+      - name: Pack
+        run: |
+          mkdir packed
+          for name in sdk create-react2ap; do (cd "packages/$name" && npm pack --pack-destination ../../packed); done
+          for name in darwin win32-x64; do
+            (cd "packages/engine-$name" && REACT2AP_CORE="$GITHUB_WORKSPACE/engines/$name" npm pack --pack-destination ../../packed)
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: packed
+          if-no-files-found: error
+
+  try:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: gh run download ${{ github.run_id }} -n packages -D packed
+      - run: node scripts/try-packages.js packed
+
+  publish:
+    if: inputs.publish
+    needs: try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      id-token: write # For the statement of where the packages were made.
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: gh run download ${{ github.run_id }} -n packages -D packed
+      # Each package comes after those it needs. What is already there is left out, so that a failed run can be repeated.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version=$(node -p "require('./packages/sdk/package.json').version")
+          publish() {
+            if [ "$(npm view "$1@$version" version 2>/dev/null)" = "$version" ]; then echo "$1@$version is already there"; return; fi
+            npm publish "./packed/$2-$version.tgz" --access public --provenance
+          }
+          publish @react2ap/engine-darwin react2ap-engine-darwin
+          publish @react2ap/engine-win32-x64 react2ap-engine-win32-x64
+          publish @react2ap/sdk react2ap-sdk
+          publish create-react2ap create-react2ap
