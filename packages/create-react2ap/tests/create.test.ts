@@ -34,14 +34,19 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
     return { status, stdout, stderr };
   };
 
-  test('the new project passes its checks, tests and type check', () => {
+  test.each([
+    { template: 'effect', tests: [{ status: 'passed' }] },
+    { template: 'instrument', tests: [{ status: 'passed' }] },
+    { template: 'midi', tests: [] }, // The runner only renders sound.
+  ])('a new project from the template $template passes its checks, tests and type check', ({ template, tests }) => {
     const parent = makeFolder();
-    const made = run(parent, ['warm-filter', '--vendor', `Bob's "Café" $& Co`]);
+    const options = template === 'effect' ? [] : ['--template', template];
+    const made = run(parent, ['warm-filter', '--vendor', `Bob's "Café" $& Co`, ...options]);
     expect(made).toMatchObject({ status: 0, stderr: '' });
     expect(made.stdout).toContain('cd warm-filter\n  npm install\n  npm run dev');
     const folder = join(parent, 'warm-filter');
     expect(readdirSync(folder).sort()).toEqual(
-      ['.gitignore', 'package.json', 'plugin.config.ts', 'src', 'tests', 'tsconfig.json'],
+      ['.gitignore', 'package.json', 'plugin.config.ts', 'src', ...(tests.length > 0 ? ['tests'] : []), 'tsconfig.json'],
     );
     const { name, dependencies } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
     const { version } = JSON.parse(readFileSync(join(packages, 'sdk/package.json'), 'utf8'));
@@ -53,9 +58,9 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
       symlinkSync(join(modules, module), join(folder, 'node_modules', module), 'dir');
 
     const tested = run(folder, ['test', '--json'], sdkCommand);
-    expect(JSON.parse(tested.stdout)).toMatchObject({ ok: true, problems: [], warnings: [], tests: [{ status: 'passed' }] });
+    expect(JSON.parse(tested.stdout)).toMatchObject({ ok: true, problems: [], warnings: [], tests });
     const { plugin } = JSON.parse(readFileSync(join(folder, '.react2ap/graph.json'), 'utf8'));
-    expect(plugin).toMatchObject({ id: 'com.bob-s-cafe-co.warm-filter', name: 'Warm Filter', vendor: `Bob's "Café" $& Co` });
+    expect(plugin).toMatchObject({ kind: template, id: 'com.bob-s-cafe-co.warm-filter', name: 'Warm Filter', vendor: `Bob's "Café" $& Co` });
 
     const types = spawnSync(join(modules, '.bin/tsc'), [], { cwd: folder, encoding: 'utf8' });
     expect({ status: types.status, output: types.stdout }).toEqual({ status: 0, output: '' });
@@ -79,7 +84,7 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
 
   test('wrong usage is told apart', () => {
     const folder = makeFolder();
-    for (const args of [[], ['a', 'b'], ['a', '--what'], ['a', '--name', ' '], ['a', '--vendor', 'two\nlines']])
+    for (const args of [[], ['a', 'b'], ['a', '--what'], ['a', '--template', 'synth'], ['a', '--name', ' '], ['a', '--vendor', 'two\nlines']])
       expect(run(folder, args).status).toBe(2);
     expect(readdirSync(folder)).toEqual([]);
   });

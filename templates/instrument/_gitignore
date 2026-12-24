@@ -1,0 +1,4 @@
+node_modules/
+.react2ap/
+dist/
+.DS_Store

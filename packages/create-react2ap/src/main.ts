@@ -11,12 +11,13 @@ const usage = `usage: create-react2ap [folder] [options]
 Makes a plugin project in a new or empty folder.
 
 options:
-  --name <text>    the name that hosts show, made from the folder's name by default
-  --vendor <text>  who makes the plugin
-  --help           print this text
+  --template <name>  effect, instrument or midi, effect by default
+  --name <text>      the name that hosts show, made from the folder's name by default
+  --vendor <text>    who makes the plugin
+  --help             print this text
 `;
 
-const template = fileURLToPath(new URL('./templates/effect', import.meta.url));
+const templates = ['effect', 'instrument', 'midi'];
 
 /** Lowercase letters, digits and single dashes, as ids and package names allow. */
 const slug = (text: string) =>
@@ -37,9 +38,9 @@ function vendorCodeOf(vendor: string): string {
 
 const quote = (text: string) => `'${text.replace(/[\\']/g, '\\$&')}'`;
 
-function writeProject(folder: string, name: string, vendor: string): void {
+function writeProject(folder: string, template: string, name: string, vendor: string): void {
   mkdirSync(folder, { recursive: true });
-  cpSync(template, folder, { recursive: true });
+  cpSync(fileURLToPath(new URL(`./templates/${template}`, import.meta.url)), folder, { recursive: true });
   // npm leaves files with the real name out of packages.
   renameSync(join(folder, '_gitignore'), join(folder, '.gitignore'));
 
@@ -75,7 +76,12 @@ async function run(args: string[]): Promise<number> {
     parsed = parseArgs({
       args,
       allowPositionals: true,
-      options: { name: { type: 'string' }, vendor: { type: 'string' }, help: { type: 'boolean' } },
+      options: {
+        template: { type: 'string' },
+        name: { type: 'string' },
+        vendor: { type: 'string' },
+        help: { type: 'boolean' },
+      },
     });
   } catch (error) {
     return failUsage((error as Error).message);
@@ -88,14 +94,21 @@ async function run(args: string[]): Promise<number> {
   if (positionals.length > 1) return failUsage('There can be only one folder');
 
   let [target] = positionals;
-  let { vendor } = values;
-  if (process.stdin.isTTY && process.stdout.isTTY && (target === undefined || vendor === undefined)) {
+  let { template, vendor } = values;
+  if (
+    process.stdin.isTTY &&
+    process.stdout.isTTY &&
+    (target === undefined || template === undefined || vendor === undefined)
+  ) {
     const input = createInterface({ input: process.stdin, output: process.stdout });
     target ??= (await input.question('Folder (my-plugin): ')).trim() || 'my-plugin';
+    template ??= (await input.question(`Template, ${templates.join(', ')} (effect): `)).trim() || 'effect';
     vendor ??= (await input.question('Vendor (Example): ')).trim() || 'Example';
     input.close();
   }
   if (!target) return failUsage('The folder is missing');
+  template ??= 'effect';
+  if (!templates.includes(template)) return failUsage(`There is no template ${template}`);
   vendor = (vendor ?? 'Example').trim();
   const folder = resolve(target);
   const name = (values.name ?? (titleOf(basename(folder)) || 'My Plugin')).trim();
@@ -106,7 +119,7 @@ async function run(args: string[]): Promise<number> {
     console.error(`${folder} is not empty`);
     return 1;
   }
-  writeProject(folder, name, vendor);
+  writeProject(folder, template, name, vendor);
 
   const tool = process.env['npm_config_user_agent']?.startsWith('bun') ? 'bun' : 'npm';
   const path = relative(process.cwd(), folder);

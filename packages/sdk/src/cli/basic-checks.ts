@@ -18,6 +18,14 @@ const inputLevel = -12;
 const highestLevel = 24;
 const tolerance = -90;
 const longestTailSeconds = 20;
+/** What an instrument plays: notes that overlap, and one that goes on to the end. */
+const notes = [
+  [0.01, 0x90, 48, 100],
+  [0.1, 0x90, 60, 127],
+  [0.2, 0x80, 48, 0],
+  [0.25, 0x90, 67, 40],
+  [0.35, 0x80, 60, 0],
+];
 
 const toLevel = (db: number) => 10 ** (db / 20);
 
@@ -57,7 +65,8 @@ export async function runBasicChecks(
 
   const render = async (name: string, job: Record<string, unknown>): Promise<Rendered> => {
     const input = { signal: 'noise', seconds: 0.5, level: inputLevel };
-    const result = await renderJob(join(folder, name), { input, ...job, graph: graphFile, bundle: root });
+    const midi = graph.plugin.kind === 'instrument' ? notes : [];
+    const result = await renderJob(join(folder, name), { input, midi, ...job, graph: graphFile, bundle: root });
     if ('errors' in result) throw new Unusable(result.errors);
     return result;
   };
