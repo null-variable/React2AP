@@ -22,6 +22,7 @@ export interface Signer {
 
 /** Reads the settings for this system. */
 export function findSigner(): { signer: Signer } | { problems: Problem[] } {
+  if (process.platform === 'linux') return { problems: [signProblem('Plugins for Linux have no signature. Build without --sign')] };
   const isWindows = process.platform === 'win32';
   const names = isWindows ? ['REACT2AP_SIGN_COMMAND'] : ['REACT2AP_SIGN_IDENTITY', 'REACT2AP_NOTARY_PROFILE'];
   const values = names.map((name) => process.env[name] ?? '');
@@ -64,7 +65,7 @@ function signForMac(root: string, bundles: SignedBundle[], identity: string, pro
 function signForWindows(root: string, bundles: SignedBundle[], command: string): void {
   inWorkFolder(root, (folder) => {
     for (const { format, place } of bundles) {
-      const program = findProgram(place, format);
+      const program = findProgram(place.file, format);
       // A copy with a plain name, because the shell reads some characters of a plugin's name in its own way.
       const name = extname(program) === '.exe' ? 'plugin.exe' : 'plugin.dll';
       const copy = join(folder, name);

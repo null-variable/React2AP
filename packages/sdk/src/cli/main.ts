@@ -34,12 +34,12 @@ commands:
   build            test the plugin, make the bundles that hosts load and check them with clap-validator,
                    pluginval and auval, as far as these are installed
     --format <list>  which ones, such as clap,vst3. By default all that the system can make: clap and vst3, on
-                   macOS also au and auv3, whose app runs the plugin on its own, and on Windows standalone, a program
-                   that does
+                   macOS also au and auv3, whose app runs the plugin on its own, and on Windows and Linux
+                   standalone, a program that does
     --skip-tests   do not test it first
     --sign         sign the bundles in your name. On macOS they are notarized too, with the certificate in
                    REACT2AP_SIGN_IDENTITY and the notarytool profile in REACT2AP_NOTARY_PROFILE. On Windows the
-                   command in REACT2AP_SIGN_COMMAND gets the path of each file to sign
+                   command in REACT2AP_SIGN_COMMAND gets the path of each file to sign. Not for Linux
     --out <dir>    the folder for the bundles, dist by default
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
   test             check the plugin's sound, latency, tail, state and bypass, and compare

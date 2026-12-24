@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import type { Catalog } from './graph/catalog.ts';
@@ -6,6 +6,7 @@ import type { Catalog } from './graph/catalog.ts';
 const packages: Partial<Record<NodeJS.Platform, string>> = {
   darwin: '@react2ap/engine-darwin',
   win32: '@react2ap/engine-win32-x64',
+  linux: '@react2ap/engine-linux-x64',
 };
 
 export interface Engine {
@@ -49,6 +50,20 @@ export function findHost({ folder }: Engine): string {
   const file = findProgram(folder, 'react2ap_devhost');
   if (!existsSync(file)) throw new Error(`The engine has no development host: ${file}`);
   return file;
+}
+
+/** The program that shows the screen of a plugin on Linux. Other systems show it without one. */
+export function findScreenProgram({ folder }: Engine): string | undefined {
+  if (process.platform !== 'linux') return undefined;
+  const file = findProgram(folder, 'react2ap_screen');
+  if (!existsSync(file)) throw new Error(`The engine has no program for screens: ${file}`);
+  return file;
+}
+
+/** Puts the program for screens where the plugin looks for it. */
+export function addScreenProgram(engine: Engine, resources: string): void {
+  const file = findScreenProgram(engine);
+  if (file !== undefined) cpSync(file, join(resources, 'react2ap_screen'));
 }
 
 /** A prebuilt plugin without a graph. */

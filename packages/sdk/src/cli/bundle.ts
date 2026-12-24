@@ -21,8 +21,11 @@ export const bundleFormats: Record<BundleFormat, FormatInfo> = {
   vst3: { source: 'React2AP.vst3', extension: '.vst3', plugin: '' },
   au: { source: 'React2AP.component', extension: '.component', plugin: '' },
   auv3: { source: 'React2AP.app', extension: '.app', plugin: 'Contents/PlugIns/React2AP.appex' },
-  // Only for Windows. On macOS the app of auv3 runs the plugin.
-  standalone: { source: 'React2AP.exe', extension: '.exe', plugin: '' },
+  // Not for macOS, where the app of auv3 runs the plugin.
+  standalone:
+    process.platform === 'linux'
+      ? { source: 'React2AP', extension: '', plugin: '' }
+      : { source: 'React2AP.exe', extension: '.exe', plugin: '' },
 };
 
 const audioUnitTags: Record<PluginInfo['kind'], string> = {
@@ -34,6 +37,7 @@ const audioUnitTags: Record<PluginInfo['kind'], string> = {
 const platformFormats: Partial<Record<NodeJS.Platform, BundleFormat[]>> = {
   darwin: ['clap', 'vst3', 'au', 'auv3'],
   win32: ['clap', 'vst3', 'standalone'],
+  linux: ['clap', 'vst3', 'standalone'],
 };
 
 /** The formats that can be made on this system. */
@@ -42,13 +46,13 @@ export const availableFormats = platformFormats[process.platform] ?? [];
 /** Why this system cannot make `formats`. Empty when it can. */
 export function checkPlatform(formats: BundleFormat[]): Problem[] {
   const fail = (message: string) => [{ code: 'E_PLATFORM', path: '', message }];
-  if (availableFormats.length === 0) return fail(`Plugins can only be made on macOS and Windows, not on ${process.platform}`);
+  if (availableFormats.length === 0) return fail(`Plugins can only be made on macOS, Windows and Linux, not on ${process.platform}`);
   const missing = formats.filter((format) => !availableFormats.includes(format));
   if (missing.length === 0) return [];
   return fail(
-    process.platform === 'win32'
-      ? `${missing.join(' and ')} can only be made on macOS`
-      : `${missing.join(' and ')} can only be made on Windows. On macOS the app of auv3 runs the plugin on its own`,
+    process.platform === 'darwin'
+      ? `${missing.join(' and ')} can only be made on Windows and Linux. On macOS the app of auv3 runs the plugin on its own`
+      : `${missing.join(' and ')} can only be made on macOS`,
   );
 }
 
@@ -77,7 +81,7 @@ export function findContents(root: string, graph: Graph): BundleContents {
   };
 }
 
-/** Formats that are a single file on Windows. The engine looks for the folder Resources next to it. */
+/** Formats that are a single file on Windows and Linux. The engine looks for the folder Resources next to it. */
 const isSingleFile = (format: BundleFormat): boolean => format === 'clap' || format === 'standalone';
 
 export interface BundlePlace {
@@ -92,7 +96,7 @@ export function placeBundle(folder: string, plugin: PluginInfo, format: BundleFo
   // Names may have characters that files cannot have.
   const name = plugin.name.replace(/[\p{Cc}/\\:*?"<>|]/gu, '_').replace(/^\./, '_');
   const fileName = name + bundleFormats[format].extension;
-  if (process.platform !== 'win32' || !isSingleFile(format)) return { file: join(folder, fileName), whole: join(folder, fileName) };
+  if (process.platform === 'darwin' || !isSingleFile(format)) return { file: join(folder, fileName), whole: join(folder, fileName) };
   // Each has a folder of its own. Windows drops dots and spaces at the end of a name.
   const whole = join(folder, format === 'standalone' ? `${name} App` : name.replace(/[. ]+$/, '_'));
   return { file: join(whole, fileName), whole };
@@ -138,22 +142,24 @@ export function retry(action: () => void): void {
 
 /** Makes a bundle anew. */
 export function makeBundle(place: BundlePlace, parts: BundleParts): void {
-  if (process.platform === 'win32') makeWindowsBundle(place, parts);
-  else makeMacBundle(place.file, parts);
+  if (process.platform === 'darwin') makeMacBundle(place.file, parts);
+  else makePlainBundle(place, parts);
 }
 
-const windowsFolder = 'Contents/x86_64-win';
+/** The program in a bundle for Windows or Linux. Hosts look for a file with the name of the bundle. */
+export function findProgram(file: string, format: BundleFormat): string {
+  if (isSingleFile(format)) return file;
+  if (process.platform === 'win32') return join(file, 'Contents/x86_64-win', basename(file));
+  const folder = `Contents/${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}-linux`;
+  return join(file, folder, `${basename(file, bundleFormats[format].extension)}.so`);
+}
 
-/** The program in a bundle for Windows. Hosts look for a file with the name of the bundle. */
-export const findProgram = ({ file }: BundlePlace, format: BundleFormat): string =>
-  isSingleFile(format) ? file : join(file, windowsFolder, basename(file));
-
-function makeWindowsBundle(place: BundlePlace, { format, source, ...parts }: BundleParts): void {
+/** For Windows and Linux, whose bundles have no description or signature of their own. */
+function makePlainBundle(place: BundlePlace, { format, source, ...parts }: BundleParts): void {
   const { file, whole } = place;
-  const isFile = isSingleFile(format);
-  const program = findProgram(place, format);
-  const sourceProgram = isFile ? source : join(source, windowsFolder, bundleFormats[format].source);
-  const resources = isFile ? join(whole, 'Resources') : join(file, 'Contents/Resources');
+  const program = findProgram(file, format);
+  const sourceProgram = findProgram(source, format);
+  const resources = isSingleFile(format) ? join(whole, 'Resources') : join(file, 'Contents/Resources');
   const remove = (path: string) => {
     try {
       retry(() => rmSync(path, { recursive: true, force: true }));

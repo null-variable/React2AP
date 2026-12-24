@@ -1,6 +1,6 @@
 name: Release
 
-# Packs the four packages of one version and installs them as a user does. They only go to npm with `publish`.
+# Packs the five packages of one version and installs them as a user does. They only go to npm with `publish`.
 on:
   workflow_dispatch:
     inputs:
@@ -41,7 +41,7 @@ jobs:
           run=$(gh run list -R $core --workflow ci.yml --commit "$ref" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -z "$run" ]; then echo "::error::CI of $core has not passed for $ref"; exit 1; fi
           gh run download "$run" -R $core -D engines
-          for name in darwin win32-x64; do
+          for name in darwin linux-x64 win32-x64; do
             mkdir -p "engines/$name/build/package"
             tar -xzf "engines/engine-$name/engine-$name.tar.gz" -C "engines/$name/build/package"
           done
@@ -49,7 +49,7 @@ jobs:
         run: |
           mkdir packed
           for name in sdk create-react2ap; do (cd "packages/$name" && npm pack --pack-destination ../../packed); done
-          for name in darwin win32-x64; do
+          for name in darwin linux-x64 win32-x64; do
             (cd "packages/engine-$name" && REACT2AP_CORE="$GITHUB_WORKSPACE/engines/$name" npm pack --pack-destination ../../packed)
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [macos-15, ubuntu-22.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -104,6 +104,7 @@ jobs:
             npm publish "./packed/$2-$version.tgz" --access public --provenance
           }
           publish @react2ap/engine-darwin react2ap-engine-darwin
+          publish @react2ap/engine-linux-x64 react2ap-engine-linux-x64
           publish @react2ap/engine-win32-x64 react2ap-engine-win32-x64
           publish @react2ap/sdk react2ap-sdk
           publish create-react2ap create-react2ap

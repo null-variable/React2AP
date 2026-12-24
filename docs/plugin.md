@@ -120,7 +120,8 @@ resources: {
 
 Files in `resources/presets/` that end in `.r2preset` come with the plugin. Save a preset in the running plugin, for
 example with `usePreset` of [Screen](screen.md), and copy its file there. The plugin saves presets in
-`~/Library/Audio/Presets/<vendor>/<name>` on macOS and in `Documents\<vendor>\<name>\Presets` on Windows.
+`~/Library/Audio/Presets/<vendor>/<name>` on macOS, in `Documents\<vendor>\<name>\Presets` on Windows and in
+`~/.local/share/<vendor>/<name>/presets` on Linux.
 `react2ap build` refuses damaged presets and those of other plugins, and warns of values for unknown parameters.
 
 ## Screen settings

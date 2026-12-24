@@ -17,10 +17,10 @@ export const runnerFile = join(
 export function linkPlugins(engine: string): void {
   const built = join(coreFolder, 'build/release');
   const plugins = join(engine, 'plugins');
-  if (process.platform !== 'win32') return symlinkSync(built, plugins);
+  if (process.platform === 'darwin') return symlinkSync(built, plugins);
   // The build keeps the app elsewhere.
   mkdirSync(plugins);
-  for (const file of ['React2AP.clap', 'React2AP.vst3', 'standalone/React2AP.exe'])
+  for (const file of ['React2AP.clap', 'React2AP.vst3', process.platform === 'win32' ? 'standalone/React2AP.exe' : 'standalone/React2AP'])
     cpSync(join(built, file), join(plugins, basename(file)), { recursive: true });
 }
 

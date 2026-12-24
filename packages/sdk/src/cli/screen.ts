@@ -99,7 +99,7 @@ export async function buildScreen(
 function hashInput({ root, entry, sdkVersion, out }: ScreenOptions, variables: unknown, files: string[]): string {
   const outPath = relative(root, out).split(sep).join('/');
   const skipped = new Set(['.git', '.react2ap', 'dist', 'tests', lockName, outPath]);
-  const endings = Object.values(bundleFormats).map(({ extension }) => extension);
+  const endings = Object.values(bundleFormats).flatMap(({ extension }) => extension || []);
   const skip = (path: string) =>
     skipped.has(path) || /(^|\/)node_modules$/.test(path) || endings.some((ending) => path.endsWith(ending));
   return hashValue([

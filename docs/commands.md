@@ -42,13 +42,13 @@ Tests the plugin, builds the screen and writes the plugins to `dist/`.
 
 | Format | Made on | File |
 | --- | --- | --- |
-| `clap` | macOS, Windows | `<name>.clap`; on Windows in a folder with its `Resources` |
-| `vst3` | macOS, Windows | `<name>.vst3` |
+| `clap` | macOS, Windows, Linux | `<name>.clap`; on Windows and Linux in a folder with its `Resources` |
+| `vst3` | macOS, Windows, Linux | `<name>.vst3` |
 | `au` | macOS | `<name>.component` |
 | `auv3` | macOS | `<name>.app`, which holds the Audio Unit extension and runs the plugin on its own |
-| `standalone` | Windows | `<name>.exe`, which runs the plugin on its own, in the folder `<name> App` with its `Resources` |
+| `standalone` | Windows, Linux | `<name>.exe`, or `<name>` on Linux, which runs the plugin on its own, in the folder `<name> App` with its `Resources` |
 
-Each system makes only its own plugins, so build on both to release for both.
+Each system makes only its own plugins, so build on each one that you release for.
 
 The build then checks the plugins with [clap-validator](https://github.com/free-audio/clap-validator),
 [pluginval](https://github.com/Tracktion/pluginval) and auval. auval is part of macOS. Install the other two yourself;
@@ -57,7 +57,7 @@ its app is installed, and there is no validator for a `standalone` program.
 
 ### Run it without a DAW
 
-Open the app that `auv3` makes on macOS, or the program that `standalone` makes on Windows. It has settings for the audio
+Open the app that `auv3` makes on macOS, or the program that `standalone` makes on Windows and Linux. It has settings for the audio
 devices, the test signal and the tempo, and a keyboard for notes. It keeps the test signal, the tempo, whether the
 keyboard is on and the values of the plugin until the next start.
 
@@ -65,13 +65,19 @@ keyboard is on and the values of the plugin until the next start.
 
 Copy the plugin to the folder that hosts search:
 
-| Format | macOS | Windows |
-| --- | --- | --- |
-| CLAP | `~/Library/Audio/Plug-Ins/CLAP` | `%COMMONPROGRAMFILES%\CLAP` |
-| VST3 | `~/Library/Audio/Plug-Ins/VST3` | `%COMMONPROGRAMFILES%\VST3` |
-| Audio Unit | `~/Library/Audio/Plug-Ins/Components` | |
+| Format | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| CLAP | `~/Library/Audio/Plug-Ins/CLAP` | `%COMMONPROGRAMFILES%\CLAP` | `~/.clap` |
+| VST3 | `~/Library/Audio/Plug-Ins/VST3` | `%COMMONPROGRAMFILES%\VST3` | `~/.vst3` |
+| Audio Unit | `~/Library/Audio/Plug-Ins/Components` | | |
 
-On Windows, copy the whole folder of the CLAP plugin.
+On Windows and Linux, copy the whole folder of the CLAP plugin.
+
+### Linux
+
+Plugins run on x64 systems with glibc 2.35 or later, such as Ubuntu 22.04. Their screens need GTK 3 and WebKitGTK 4.1
+(`libwebkit2gtk-4.1-0` on Ubuntu and Debian) on the computer of the user, and a DAW that shows X11 windows. Without
+them a plugin makes sound but has no window.
 
 ## Signing
 
@@ -84,7 +90,8 @@ reads its settings from environment variables, which keeps them out of the proje
 | macOS | `REACT2AP_NOTARY_PROFILE` | a profile made with `xcrun notarytool store-credentials` |
 | Windows | `REACT2AP_SIGN_COMMAND` | a command such as `signtool sign` with its options; the path of the file is added to it |
 
-On macOS the plugins are also notarized by Apple. This needs Apple's command line tools.
+On macOS the plugins are also notarized by Apple. This needs Apple's command line tools. Linux has no
+signatures for plugins, so `--sign` is an error there.
 
 ## Installer for Windows
 

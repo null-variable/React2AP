@@ -18,7 +18,7 @@ import {
 } from './bundle.ts';
 import { hashPath, hashValue } from './cache.ts';
 import { makeGraph, type CheckResult, type MadeGraph } from './check.ts';
-import { findBundle, findEngine, findHost } from './engine.ts';
+import { addScreenProgram, findBundle, findEngine, findHost } from './engine.ts';
 import type { Graph, Problem } from './graph/graph.ts';
 import { lockName } from './project.ts';
 import { makeScreenConfig } from './screen.ts';
@@ -180,7 +180,9 @@ function addBundle(root: string, target: 'host' | BundleFormat, made: MadeGraph)
     contents: hashValue(files.map(({ from }) => [from, hashPath(join(root, from))])),
     bundle: (url) => {
       const addScreen = (resources: string) => {
-        if (graph.plugin.ui) writeFileSync(join(resources, 'dev.json'), JSON.stringify({ url }));
+        if (!graph.plugin.ui) return;
+        writeFileSync(join(resources, 'dev.json'), JSON.stringify({ url }));
+        addScreenProgram(findEngine(), resources);
       };
       const parts = { root, graph: text, files, addScreen };
       if (target === 'host') {

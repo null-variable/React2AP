@@ -62,6 +62,7 @@
   },
   "optionalDependencies": {
     "@react2ap/engine-darwin": "0.1.0",
+    "@react2ap/engine-linux-x64": "0.1.0",
     "@react2ap/engine-win32-x64": "0.1.0"
   },
   "peerDependencies": {

@@ -40,7 +40,7 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const registry = `http://127.0.0.1:${server.address().port}/`;
 
-const engine = { darwin: 'engine-darwin', win32: 'engine-win32-x64' }[process.platform];
+const engine = { darwin: 'engine-darwin', win32: 'engine-win32-x64', linux: 'engine-linux-x64' }[process.platform];
 const work = mkdtempSync(join(realpathSync.native(tmpdir()), 'react2ap-try-'));
 
 /** Runs a command without blocking the registry, and returns what it prints. */

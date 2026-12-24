@@ -56,6 +56,10 @@
       "name": "@react2ap/engine-darwin",
       "version": "0.1.0",
     },
+    "packages/engine-linux-x64": {
+      "name": "@react2ap/engine-linux-x64",
+      "version": "0.1.0",
+    },
     "packages/engine-win32-x64": {
       "name": "@react2ap/engine-win32-x64",
       "version": "0.1.0",
@@ -72,6 +76,7 @@
       },
       "optionalDependencies": {
         "@react2ap/engine-darwin": "0.1.0",
+        "@react2ap/engine-linux-x64": "0.1.0",
         "@react2ap/engine-win32-x64": "0.1.0",
       },
       "peerDependencies": {
@@ -86,6 +91,8 @@
     "@oxc-project/types": ["@oxc-project/types@0.163.0", "", {}, "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w=="],
 
     "@react2ap/engine-darwin": ["@react2ap/engine-darwin@workspace:packages/engine-darwin"],
+
+    "@react2ap/engine-linux-x64": ["@react2ap/engine-linux-x64@workspace:packages/engine-linux-x64"],
 
     "@react2ap/engine-win32-x64": ["@react2ap/engine-win32-x64@workspace:packages/engine-win32-x64"],
 

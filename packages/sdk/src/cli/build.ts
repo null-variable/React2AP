@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { bundleFormats, checkPlatform, findContents, makeBundle, placeBundle, type BundleFormat } from './bundle.ts';
 import { hashPath, hashValue, readCache, writeCache } from './cache.ts';
 import { makeGraph, type CheckResult } from './check.ts';
-import { findBundle, findEngine } from './engine.ts';
+import { addScreenProgram, findBundle, findEngine, findScreenProgram } from './engine.ts';
 import type { Graph } from './graph/graph.ts';
 import { serializeLock } from './graph/lock.ts';
 import { lockName } from './project.ts';
@@ -64,10 +64,12 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     writeCache(root, cache);
   }
 
+  const screenProgram = graph.plugin.ui ? findScreenProgram(engine) : undefined;
   const contents = [
     sdkVersion,
     made.graph,
     graph.plugin.ui ? cache.screen!.output : null,
+    screenProgram === undefined ? null : hashPath(screenProgram),
     files.map(({ from }) => [from, hashPath(join(root, from))]),
   ];
   mkdirSync(options.out, { recursive: true });
@@ -79,7 +81,9 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
     if (last && last.input === input && last.output === hashPath(whole))
       return { format, file, place, unchanged: true, passed: last.passed };
     const addScreen = (resources: string) => {
-      if (graph.plugin.ui) cpSync(screen, join(resources, 'ui'), { recursive: true });
+      if (!graph.plugin.ui) return;
+      cpSync(screen, join(resources, 'ui'), { recursive: true });
+      addScreenProgram(engine, resources);
     };
     makeBundle(place, { root, format, source, graph: made.graph!, files, addScreen });
     cache.bundles[file] = { input, output: hashPath(whole)!, passed: false };

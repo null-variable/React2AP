@@ -538,14 +538,6 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     expect(run(folder, ['dev', '--mock', '--port', '70000']).status).toBe(2);
   }, 30_000);
 
-  test.if(process.platform === 'linux')('build says that it needs another system', () => {
-    const { status, stdout } = run(makeProject({ 'plugin.config.ts': config(`gain({ id: 'a' })`) }), ['build', '--json']);
-    expect(status).toBe(1);
-    expect(JSON.parse(stdout)).toMatchObject({ problems: [{ code: 'E_PLATFORM' }], bundles: [] });
-    expect(run(makeProject({}), ['dev', '--format', 'clap']).status).toBe(1);
-    expect(run(makeProject({}), ['dev']).status).toBe(1);
-  });
-
   // All of the engine, which needs `cmake --build --preset release` in its checkout.
   const linkEngine = () => {
     const engine = makeProject({});
@@ -553,6 +545,8 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'junction');
     linkPlugins(engine);
     copyFileSync(runnerFile, join(engine, 'bin', basename(runnerFile)));
+    if (process.platform === 'linux')
+      copyFileSync(join(coreFolder, 'build/release/react2ap_screen'), join(engine, 'bin/react2ap_screen'));
     return engine;
   };
 
@@ -606,7 +600,7 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     }
   }, 60_000);
 
-  test.if(process.platform === 'darwin')('dev keeps the plugin in the development host up to date', async () => {
+  test.skipIf(process.platform === 'win32')('dev keeps the plugin in the development host up to date', async () => {
     const declare = (max: number, name = 'Test') =>
       config(`gain({ id: 'out', db: 'level' })`, max)
         .replace(`name: 'Test'`, `name: '${name}'`)
@@ -814,7 +808,8 @@ exit $(cat close)
     expect(damaged.problems).toMatchObject([{ code: 'E_PRESET', file: 'resources/presets/Bad.r2preset' }]);
   }, 180_000);
 
-  test.if(process.platform === 'win32')('build makes plugins for Windows', () => {
+  test.skipIf(process.platform === 'darwin')('build makes plugins for Windows and Linux', () => {
+    const isWindows = process.platform === 'win32';
     const engine = linkEngine();
     const declaration = config(`gain({ id: 'out', db: 'level' })`)
       .replace(`name: 'Test'`, `name: 'A/B.'`)
@@ -831,15 +826,20 @@ exit $(cat close)
     const dist = join(realpathSync.native(folder), 'dist');
     const clap = join(dist, 'A_B_/A_B..clap');
     const vst3 = join(dist, 'A_B..vst3');
-    const app = join(dist, 'A_B. App/A_B..exe');
+    const app = join(dist, 'A_B. App', isWindows ? 'A_B..exe' : 'A_B.');
     expect(made.bundles.map(({ file }: { file: string }) => file)).toEqual([clap, vst3, app]);
     expect(statSync(app).isFile()).toBe(true);
     expect(statSync(clap).isFile()).toBe(true);
-    expect(statSync(join(vst3, 'Contents/x86_64-win/A_B..vst3')).isFile()).toBe(true);
+    const linuxFolder = process.arch === 'arm64' ? 'aarch64-linux' : 'x86_64-linux';
+    const program = isWindows ? 'x86_64-win/A_B..vst3' : `${linuxFolder}/A_B..so`;
+    expect(statSync(join(vst3, 'Contents', program)).isFile()).toBe(true);
     const graph = readFileSync(join(folder, '.react2ap/graph.json'), 'utf8');
     for (const resources of [join(dist, 'A_B_/Resources'), join(vst3, 'Contents/Resources'), join(dist, 'A_B. App/Resources')]) {
       expect(readFileSync(join(resources, 'graph.json'), 'utf8')).toBe(graph);
       expect(existsSync(join(resources, 'ui/index.html'))).toBe(true);
+      const screen = join(resources, 'react2ap_screen');
+      expect(existsSync(screen)).toBe(!isWindows);
+      if (!isWindows) expect(statSync(screen).mode & 0o111).not.toBe(0);
     }
     const unchanged = (result: { bundles: { unchanged: boolean }[] }) => result.bundles.map((bundle) => bundle.unchanged);
     expect(unchanged(build('--skip-tests'))).toEqual([true, true, true]);
@@ -852,9 +852,12 @@ exit $(cat close)
     expect(readFileSync(join(folder, 'dist/A_B_/Resources/graph.json'), 'utf8')).not.toBe(graph);
 
     expect(build('--format', 'clap,au')).toMatchObject({ status: 1, problems: [{ code: 'E_PLATFORM' }] });
+    if (!isWindows) expect(build('--sign')).toMatchObject({ status: 1, bundles: [], problems: [{ code: 'E_SIGN' }] });
   }, 180_000);
 
-  test.if(process.platform === 'win32')('dev opens the development host on Windows', async () => {
+  // Needs a screen. CI has a virtual one on Linux.
+  const hasWindows = process.platform === 'win32' || (process.platform === 'linux' && process.env['DISPLAY'] !== undefined);
+  test.if(hasWindows)('dev opens the development host', async () => {
     const folder = makeProject({
       'plugin.config.ts': config(`gain({ id: 'out', db: 'level' })`).replace(
         `version: '1.0.0'`,
@@ -864,7 +867,22 @@ exit $(cat close)
     mkdirSync(join(folder, 'src'));
     writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
     const engine = linkEngine();
-    copyFileSync(join(coreFolder, 'build/release/react2ap_devhost.exe'), join(engine, 'bin/react2ap_devhost.exe'));
+    const isWindows = process.platform === 'win32';
+    const host = isWindows ? 'react2ap_devhost.exe' : 'react2ap_devhost';
+    copyFileSync(join(coreFolder, 'build/release', host), join(engine, 'bin', host));
+    const hostFile = join(engine, 'bin', host);
+    const stop = (force: boolean) =>
+      isWindows
+        ? spawnSync('taskkill', [...(force ? ['/F'] : []), '/IM', host], { encoding: 'utf8' })
+        : spawnSync('pkill', [force ? '-KILL' : '-TERM', '-f', hostFile], { encoding: 'utf8' });
+    // On Linux, SIGTERM closes the window only once the host handles it. Before that it kills the host.
+    const isReady = () => {
+      if (isWindows) return true;
+      const pid = spawnSync('pgrep', ['-f', hostFile], { encoding: 'utf8' }).stdout.trim();
+      if (!/^\d+$/.test(pid)) return false;
+      const caught = /^SigCgt:\s*([0-9a-f]+)$/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))![1];
+      return ((BigInt(`0x${caught}`) >> 14n) & 1n) === 1n;
+    };
     const env = { ...process.env, REACT2AP_ENGINE: engine };
     const server = spawn(runtime, [command, 'dev', '--json'], { cwd: folder, env, stdio: ['ignore', 'pipe', 'ignore'] });
     const ended = new Promise<number | null>((resolve) => server.on('exit', resolve));
@@ -873,15 +891,17 @@ exit $(cat close)
       expect(await nextResult()).toMatchObject({ ok: true });
       writeFileSync(join(folder, 'plugin.config.ts'), readFileSync(join(folder, 'plugin.config.ts'), 'utf8').replace('max: 12', 'max: 6'));
       expect(await nextResult()).toMatchObject({ ok: true });
+      for (const end = performance.now() + 20_000; !isReady(); await Bun.sleep(20))
+        if (performance.now() > end) throw new Error('The window does not open');
       // Asks the window to close until there is one that does.
       for (const end = performance.now() + 30_000; server.exitCode === null; await Bun.sleep(500)) {
-        const { stdout, stderr } = spawnSync('taskkill', ['/IM', 'react2ap_devhost.exe'], { encoding: 'utf8' });
-        if (performance.now() > end) throw new Error(`The command does not end. taskkill says: ${stdout}${stderr}`);
+        const { stdout, stderr } = stop(false);
+        if (performance.now() > end) throw new Error(`The command does not end: ${stdout}${stderr}`);
       }
       expect(await ended).toBe(0);
     } finally {
       server.kill();
-      spawnSync('taskkill', ['/F', '/IM', 'react2ap_devhost.exe']);
+      stop(true);
     }
   }, 60_000);
 

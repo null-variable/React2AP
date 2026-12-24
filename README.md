@@ -63,7 +63,7 @@ Two complete plugins are in `examples/`: a [shimmer delay](examples/shimmer-dela
 ## Requirements
 
 - Node 20.19 or later, 22.12 or later, or bun 1.1 or later
-- macOS for VST3, CLAP and Audio Units, or Windows x64 for VST3 and CLAP
+- macOS for VST3, CLAP and Audio Units, or Windows x64 or Linux x64 for VST3 and CLAP
 
 ## Packages
 
@@ -72,6 +72,7 @@ Two complete plugins are in `examples/`: a [shimmer delay](examples/shimmer-dela
 | [`@react2ap/sdk`](packages/sdk) | the declarations, the functions for screens and the `react2ap` command |
 | [`create-react2ap`](packages/create-react2ap) | makes a new project |
 | [`@react2ap/engine-darwin`](packages/engine-darwin) | the engine for macOS |
+| [`@react2ap/engine-linux-x64`](packages/engine-linux-x64) | the engine for Linux |
 | [`@react2ap/engine-win32-x64`](packages/engine-win32-x64) | the engine for Windows |
 
 The source of the engine is in [React2AP-core](https://github.com/null-variable/React2AP-core).
