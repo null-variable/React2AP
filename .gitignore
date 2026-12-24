@@ -5,3 +5,4 @@ dist/
 # Copied from React2AP-core when the package is made.
 /packages/engine-*/*
 !/packages/engine-*/package.json
+!/packages/engine-*/README.md

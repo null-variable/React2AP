@@ -51,7 +51,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "bin": {
     "react2ap": "dist/cli/main.js"
