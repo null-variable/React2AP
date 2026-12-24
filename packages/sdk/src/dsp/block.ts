@@ -21,14 +21,15 @@ type Group = Readonly<Record<string, SettingInput | undefined>>;
 
 /**
  * Makes the node of a block. A list of bands becomes the settings band1Type, band1Gain and so on, a list of zones
- * the settings zone1Sample, zone1Root and so on, and a list of steps the settings step1, step2 and so on.
+ * the settings zone1Sample, zone1Root and so on, and a list of steps or notes the settings step1, step2 and so on.
  */
 export function block(type: string, options: NodeOptions): Node {
   const { id, bypass, version, stream, gainReduction, sidechain, ...rest } = options;
-  const { bands, zones, steps, ...settings } = rest as Record<string, SettingInput | undefined> & {
+  const { bands, zones, steps, notes, ...settings } = rest as Record<string, SettingInput | undefined> & {
     bands?: readonly Group[];
     zones?: readonly Group[];
     steps?: readonly SettingInput[];
+    notes?: readonly SettingInput[];
   };
   const addGroups = (prefix: string, groups: readonly Group[] | undefined) => {
     if (!groups) return;
@@ -38,14 +39,17 @@ export function block(type: string, options: NodeOptions): Node {
         settings[`${prefix}${index + 1}${name.charAt(0).toUpperCase()}${name.slice(1)}`] = value;
     });
   };
+  const addList = (prefix: string, values: readonly SettingInput[] | undefined) => {
+    if (!values) return;
+    settings[`${prefix}s`] = values.length;
+    values.forEach((value, index) => {
+      settings[`${prefix}${index + 1}`] = value;
+    });
+  };
   addGroups('band', bands);
   addGroups('zone', zones);
-  if (steps) {
-    settings['steps'] = steps.length;
-    steps.forEach((step, index) => {
-      settings[`step${index + 1}`] = step;
-    });
-  }
+  addList('step', steps);
+  addList('note', notes);
   return markOrigin({
     kind: 'block',
     type,

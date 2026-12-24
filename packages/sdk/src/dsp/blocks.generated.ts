@@ -880,6 +880,92 @@ export function sampler(options: SamplerOptions = {}): Node {
   return block('sampler', options);
 }
 
+export interface ArpeggiatorOptions extends CommonOptions {
+  /** Default "up". */
+  pattern?: Setting<'up' | 'down' | 'upDown' | 'played' | 'random' | 'chord'>;
+  /** 0.1 to 50 Hz, default 8. */
+  rate?: Setting<number> | Beats;
+  /** 1 to 4, default 1. */
+  octaves?: Setting<number>;
+  /** 1 to 200 %, default 50. */
+  gate?: Setting<number>;
+  /** 0 to 75 %, default 0. */
+  swing?: Setting<number>;
+  /** Default false. */
+  hold?: Setting<boolean>;
+  /** Default true. */
+  sync?: Setting<boolean>;
+  /** 0 to 65535, default 0. */
+  seed?: number;
+}
+
+export function arpeggiator(options: ArpeggiatorOptions = {}): Node {
+  return block('arpeggiator', options);
+}
+
+export interface ChordOptions extends CommonOptions {
+  /** 1 to 8 notes, each -48 to 48 semitones. */
+  notes?: readonly (Setting<number>)[];
+  /** 0 to 500 ms, default 0. */
+  strum?: Setting<number>;
+}
+
+export function chord(options: ChordOptions = {}): Node {
+  return block('chord', options);
+}
+
+export interface TransposeOptions extends CommonOptions {
+  /** -48 to 48 semitones, default 0. */
+  semitones?: Setting<number>;
+}
+
+export function transpose(options: TransposeOptions = {}): Node {
+  return block('transpose', options);
+}
+
+export interface ScaleQuantizeOptions extends CommonOptions {
+  /** Default "C". */
+  root?: Setting<'C' | 'C#' | 'D' | 'D#' | 'E' | 'F' | 'F#' | 'G' | 'G#' | 'A' | 'A#' | 'B'>;
+  /** Default "major". */
+  scale?: Setting<'major' | 'minor' | 'harmonicMinor' | 'melodicMinor' | 'dorian' | 'phrygian' | 'lydian' | 'mixolydian' | 'locrian' | 'majorPentatonic' | 'minorPentatonic' | 'blues' | 'wholeTone'>;
+  /** Default "nearest". */
+  mode?: Setting<'nearest' | 'up' | 'down' | 'drop'>;
+}
+
+export function scaleQuantize(options: ScaleQuantizeOptions = {}): Node {
+  return block('scaleQuantize', options);
+}
+
+export interface VelocityCurveOptions extends CommonOptions {
+  /** -100 to 100 %, default 0. */
+  curve?: Setting<number>;
+  /** 1 to 127, default 1. */
+  min?: Setting<number>;
+  /** 1 to 127, default 127. */
+  max?: Setting<number>;
+}
+
+export function velocityCurve(options: VelocityCurveOptions = {}): Node {
+  return block('velocityCurve', options);
+}
+
+export interface NoteFilterOptions extends CommonOptions {
+  /** 0 to 127, default 0. */
+  keyLow?: Setting<number>;
+  /** 0 to 127, default 127. */
+  keyHigh?: Setting<number>;
+  /** 1 to 127, default 1. */
+  velocityLow?: Setting<number>;
+  /** 1 to 127, default 127. */
+  velocityHigh?: Setting<number>;
+  /** 0 to 16, default 0. */
+  channel?: Setting<number>;
+}
+
+export function noteFilter(options: NoteFilterOptions = {}): Node {
+  return block('noteFilter', options);
+}
+
 export interface AnalyzerOptions extends CommonOptions {
   /** Default "2048". */
   fftSize?: '512' | '1024' | '2048' | '4096' | '8192' | '16384' | 512 | 1024 | 2048 | 4096 | 8192 | 16384;

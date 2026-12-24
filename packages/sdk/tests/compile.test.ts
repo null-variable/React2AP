@@ -11,8 +11,10 @@ import type { Graph } from '../src/cli/graph/graph.ts';
 import { definePlugin, type Node, type PluginDeclaration } from '../src/core/index.ts';
 import {
   analyzer,
+  arpeggiator,
   beats,
   chain,
+  chord,
   comb,
   compressor,
   convolution,
@@ -26,7 +28,11 @@ import {
   limiter,
   macro,
   mix,
+  meter,
   modulate,
+  noteFilter,
+  oscillator,
+  output,
   oversample,
   parallel,
   resource,
@@ -36,6 +42,9 @@ import {
   sidechain,
   split,
   stepSequencer,
+  transpose,
+  voice,
+  voices,
 } from '../src/dsp/index.ts';
 import { bool, choice, parameter } from '../src/parameters/index.ts';
 
@@ -343,6 +352,111 @@ test('the engine finds the same mistakes in modulations at the same places', () 
   writeFileSync(jobFile, JSON.stringify({ graph: graphFile, output: join(folder, 'out.wav'), input }));
   for (const [processor, codes] of cases) {
     const { graph, problems } = build(processor, { parameters });
+    writeFileSync(graphFile, serializeGraph(graph));
+    const { stdout } = spawnSync(runnerFile, [jobFile], { encoding: 'utf8' });
+    const { errors = [] } = JSON.parse(stdout) as { errors?: { code: string; path: string }[] };
+    const places = (list: { code: string; path: string }[]) => list.map(({ code, path }) => `${code} ${path}`);
+    expect(codesOf({ problems })).toEqual(codes);
+    expect(places(problems)).toEqual(places(errors));
+  }
+});
+
+test('voices play their own copy of what only they use', () => {
+  const env = envelope({ id: 'env' });
+  const slow = lfo({ id: 'slow' });
+  const vibrato = lfo({ id: 'vibrato' });
+  const sound = chain(
+    oscillator({ id: 'osc', fine: modulate(0, vibrato, 0.1) }),
+    oversample(2, gain({ id: 'deep', db: modulate(-6, env, 0.1) }), { id: 'os' }),
+    gain({ id: 'level', db: modulate(-6, slow, 0.1) }),
+  );
+  const { graph, problems } = build(
+    chain(
+      arpeggiator({ id: 'arp' }),
+      voices({ id: 'keys', voice: sound, shared: [vibrato], count: 8 }),
+      gain({ id: 'out', db: modulate(-6, slow, 0.1) }),
+    ),
+    { kind: 'instrument' },
+  );
+  expect(problems).toEqual([]);
+  expect(edgesOf(graph.graph)).toEqual([
+    'input_midi:midiOut > arp:midiIn',
+    'arp:midiOut > keys:midiIn',
+    'keys:out > out:in',
+    'out:out > output_main:in',
+  ]);
+  const topIds = graph.graph.nodes.map(({ id }) => id);
+  expect(topIds).toContain('slow');
+  expect(topIds).toContain('vibrato');
+  expect(topIds).not.toContain('env');
+  const keys = graph.subgraphs.find(({ id }) => id === 'keys')!;
+  expect(edgesOf(keys)).toEqual([
+    'sub_in:midiOut > osc:midiIn',
+    'osc:out > os:in',
+    'sub_in:midiOut > env:midiIn',
+    'os:out > level:in',
+    'level:out > sub_out:in',
+  ]);
+});
+
+test('output sends each sound to its own bus', () => {
+  const buses: PluginDeclaration['buses'] = [
+    { id: 'midi', direction: 'in', kind: 'midi' },
+    { id: 'main', direction: 'out', kind: 'audio' },
+    { id: 'kick', direction: 'out', kind: 'audio' },
+  ];
+  const sound = (id: string, key: number) =>
+    chain(noteFilter({ id: `${id}Key`, keyLow: key, keyHigh: key }), voices({ id, voice: oscillator({ id: `${id}Osc` }) }));
+  const drums = (bus: string) => parallel(chain(sound('low', 36), output(bus)), sound('high', 38));
+  const { graph, problems } = build(drums('kick'), { kind: 'instrument', buses });
+  expect(problems).toEqual([]);
+  expect(edgesOf(graph.graph)).toEqual([
+    'input_midi:midiOut > lowKey:midiIn',
+    'lowKey:midiOut > low:midiIn',
+    'low:out > output_kick:in',
+    'input_midi:midiOut > highKey:midiIn',
+    'highKey:midiOut > high:midiIn',
+    'high:out > output_main:in',
+  ]);
+  expect(codesOf(build(drums('main'), { kind: 'instrument', buses }))).toEqual(['E_BUS']);
+  expect(codesOf(build(drums('snare'), { kind: 'instrument', buses }))).toEqual(['E_BUS']);
+});
+
+test('a MIDI plugin chains MIDI blocks', () => {
+  const { graph, problems } = build(chain(chord({ id: 'triad', notes: [0, 3, 7] }), transpose({ id: 'up', semitones: 12 })), {
+    kind: 'midi',
+  });
+  expect(problems).toEqual([]);
+  expect(edgesOf(graph.graph)).toEqual([
+    'input_midi:midiOut > triad:midiIn',
+    'triad:midiOut > up:midiIn',
+    'up:midiOut > output_midi:midiIn',
+  ]);
+  expect(graph.graph.nodes.find(({ id }) => id === 'triad')!.settings).toEqual({
+    notes: { const: 3 },
+    note1: { const: 0 },
+    note2: { const: 3 },
+    note3: { const: 7 },
+  });
+});
+
+test('the engine finds the same mistakes in voices at the same places', () => {
+  const velocity = voice({ id: 'velocity' });
+  const osc = oscillator({ id: 'osc' });
+  const level = gain({ id: 'level', db: modulate(-6, velocity, 0.1) });
+  const cases: [Node, string[]][] = [
+    [voices({ id: 'keys', voice: chain(osc, level) }), []],
+    [osc, ['E_VOICES']],
+    [voices({ id: 'keys', voice: chain(osc, level), shared: [velocity] }), ['E_VOICES']],
+    [voices({ id: 'keys', voice: osc, count: 2, unison: 3 }), ['E_RANGE']],
+    [voices({ id: 'keys', voice: chain(transpose({ id: 'up' }), osc) }), ['E_VOICES']],
+    [voices({ id: 'keys', voice: chain(osc, meter({ id: 'm' })) }), ['E_VOICES']],
+    [oversample(2, voices({ id: 'keys', voice: osc }), { id: 'os' }), ['E_VOICES']],
+  ];
+  const [graphFile, jobFile] = [join(folder, 'voices.json'), join(folder, 'voices-job.json')];
+  writeFileSync(jobFile, JSON.stringify({ graph: graphFile, output: join(folder, 'voices.wav'), input: { signal: 'silence', seconds: 0.01 } }));
+  for (const [processor, codes] of cases) {
+    const { graph, problems } = build(processor, { kind: 'instrument' });
     writeFileSync(graphFile, serializeGraph(graph));
     const { stdout } = spawnSync(runnerFile, [jobFile], { encoding: 'utf8' });
     const { errors = [] } = JSON.parse(stdout) as { errors?: { code: string; path: string }[] };

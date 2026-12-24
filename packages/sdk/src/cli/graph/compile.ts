@@ -42,6 +42,16 @@ export interface CompileResult {
 
 type FlatNode = BlockNode | BranchNode | NestedNode;
 
+/** Where modulation sources go: the top-level graph, or the outermost scope of a voice. */
+interface Home {
+  readonly scope: Scope;
+  /** The ids of nodes that are placed, or that a setting names as its source. */
+  readonly ids: Map<Node, string>;
+  readonly placed: Set<Node>;
+}
+
+const makeHome = (scope: Scope): Home => ({ scope, ids: new Map(), placed: new Set() });
+
 // From this ratio of max to min on, a linear frequency control is hard to use.
 const wideFrequencyRange = 10;
 
@@ -64,9 +74,11 @@ class Compiler {
   private readonly streams: Stream[] = [];
   private readonly counts = new Map<string, number>();
   private readonly numberedIds = new Set<string>();
-  /** The ids of nodes that are placed, or that a setting names as its source. */
-  private readonly ids = new Map<Node, string>();
-  private readonly placed = new Set<Node>();
+  private readonly topHome = makeHome(this.top);
+  private home = this.topHome;
+  /** Nodes that are used outside voices, or shared by them. */
+  private readonly outside = new Set<Node>();
+  private readonly inVoices = new Set<Node>();
   /** Nodes that send data to the screen, or whose subgraph does. */
   private readonly observed = new Set<string>();
   private readonly declared = new Map<GraphNode, FlatNode>();
@@ -251,9 +263,9 @@ class Compiler {
     };
     for (const bus of this.buses) if (bus.direction === 'in') scope.nodes.push(makeBusNode(bus));
 
-    // The processor of a MIDI plugin carries MIDI, that of every other plugin audio.
-    const kind = this.declaration.kind === 'midi' ? 'midi' : 'audio';
+    const kind = this.mainKind();
     const [input, output] = [this.findMainBus('in', kind), this.findMainBus('out', kind)];
+    this.findUses(this.declaration.processor, false);
     const sources = input ? [`input_${input.id}:${kind === 'midi' ? 'midiOut' : 'out'}`] : [];
     const results = this.place(this.declaration.processor, sources, scope, false);
     if (output) connect(scope, results, `output_${output.id}:${kind === 'midi' ? 'midiIn' : 'in'}`);
@@ -261,6 +273,45 @@ class Compiler {
     for (const bus of this.buses) if (bus.direction === 'out') scope.nodes.push(makeBusNode(bus));
     this.removeUnused(scope);
     return scope;
+  }
+
+  // The processor of a MIDI plugin carries MIDI, that of every other plugin audio.
+  private mainKind(): Bus['kind'] {
+    return this.declaration.kind === 'midi' ? 'midi' : 'audio';
+  }
+
+  /** Notes which nodes are used inside and outside voices, with the sources of their settings. */
+  private findUses(node: Node, inVoices: boolean): void {
+    const seen = inVoices ? this.inVoices : this.outside;
+    if (seen.has(node)) return;
+    seen.add(node);
+    const visitSetting = (input: SettingInput | undefined): void => {
+      if (typeof input !== 'object' || !('ref' in input) || input.ref !== 'mod') return;
+      this.findUses(input.source, inVoices);
+      visitSetting(input.base);
+    };
+    if ('settings' in node) Object.values(node.settings).forEach(visitSetting);
+    switch (node.kind) {
+      case 'chain':
+      case 'parallel':
+        for (const item of node.nodes) this.findUses(item, inVoices);
+        break;
+      case 'block':
+        visitSetting(node.bypass);
+        if (node.sidechain) this.findUses(node.sidechain, inVoices);
+        break;
+      case 'branches':
+        for (const branch of node.branches) this.findUses(branch, inVoices);
+        break;
+      case 'nested':
+        this.findUses(node.inner, inVoices || node.type === 'voices');
+        for (const source of node.shared ?? []) this.findUses(source, false);
+        break;
+    }
+  }
+
+  private homeOf(node: Node): Home {
+    return this.outside.has(node) ? this.topHome : this.home;
   }
 
   private findMainBus(direction: Bus['direction'], kind: Bus['kind']): Bus | undefined {
@@ -323,6 +374,8 @@ class Compiler {
         return node.nodes.flatMap((item) => this.place(item, sources, scope, inSubgraph));
       case 'sidechain':
         return this.placeSidechain(inSubgraph);
+      case 'output':
+        return this.placeOutput(node.bus, sources, scope, inSubgraph);
       case 'block':
         return this.placeBlock(node, sources, scope, inSubgraph);
       case 'branches':
@@ -334,10 +387,40 @@ class Compiler {
 
   private placeSidechain(inSubgraph: boolean): string[] {
     if (inSubgraph)
-      this.fail('E_BUS', 'subgraphs', 'sidechain() cannot be used inside feedback() or oversample()');
+      this.fail('E_BUS', 'subgraphs', 'sidechain() cannot be used inside feedback(), oversample() or voices()');
     else if (!this.buses.some((bus) => bus.direction === 'in' && bus.id === 'sidechain'))
       this.fail('E_BUS', 'buses', 'sidechain() needs an input bus with the id sidechain');
     else return ['input_sidechain:out'];
+    return [];
+  }
+
+  private placeOutput(id: string, sources: string[], scope: Scope, inSubgraph: boolean): string[] {
+    const bus = this.buses.find((item) => item.direction === 'out' && item.id === id);
+    if (inSubgraph)
+      this.fail('E_BUS', 'subgraphs', 'output() cannot be used inside feedback(), oversample() or voices()');
+    else if (!bus) this.fail('E_BUS', 'buses', `output() needs an output bus with the id ${id}`);
+    else if (bus === this.findMainBus('out', this.mainKind()))
+      this.fail('E_BUS', 'buses', `${id} is the main output bus, which gets the result of the processor anyway`);
+    else connect(scope, sources, `output_${id}:${bus.kind === 'midi' ? 'midiIn' : 'in'}`);
+    return [];
+  }
+
+  /** Feeds a node by the ports it has. Without MIDI before it, a node hears the plugin's input or its voice. */
+  private connectInput(type: string, id: string, sources: string[], scope: Scope): void {
+    const block = lookUp(this.catalog.blocks, type);
+    if (block && Object.hasOwn(block.ports, 'midiIn')) {
+      const midi = sources.filter((source) => splitEnd(source)[1] === 'midiOut');
+      connect(scope, midi.length > 0 ? midi : this.findMidi(type, scope), `${id}:midiIn`);
+    } else if (!block || Object.hasOwn(block.ports, 'in')) {
+      connect(scope, sources, `${id}:in`);
+    }
+  }
+
+  private findMidi(type: string, scope: Scope): string[] {
+    if (scope !== this.top) return ['sub_in:midiOut'];
+    const bus = this.findMainBus('in', 'midi');
+    if (bus) return [`input_${bus.id}:midiOut`];
+    this.fail('E_BUS', 'buses', `${type}() needs a MIDI input bus`);
     return [];
   }
 
@@ -345,27 +428,26 @@ class Compiler {
     const id = this.placeId(node);
     const sidechain = node.sidechain && this.place(node.sidechain, sources, scope, inSubgraph);
     this.addBlock(node, id, scope);
-    connect(scope, sources, `${id}:in`);
+    this.connectInput(node.type, id, sources, scope);
     if (sidechain) connect(scope, sidechain, `${id}:sidechain`);
-    return [`${id}:out`];
+    const sendsMidi = Object.hasOwn(lookUp(this.catalog.blocks, node.type)?.ports ?? {}, 'midiOut');
+    return [`${id}:${sendsMidi ? 'midiOut' : 'out'}`];
   }
 
   /**
    * Returns the id of a modulation source. Sources that hear no audio have no place in the connections, so they go
-   * into the top-level graph, where every subgraph can use them. The others are placed by the declaration.
+   * into the top-level graph, where every subgraph can use them, or into the voice when nothing outside uses them.
+   * The others are placed by the declaration.
    */
   private useSource(node: Node): string {
     const id = this.findId(node);
-    if (node.kind !== 'block' || this.placed.has(node)) return id;
+    const { scope, placed } = this.homeOf(node);
+    if (node.kind !== 'block' || placed.has(node)) return id;
     const block = lookUp(this.catalog.blocks, node.type);
     if (!block?.modSource || Object.hasOwn(block.ports, 'in')) return id;
-    this.placed.add(node);
-    this.addBlock(node, id, this.top);
-    if (Object.hasOwn(block.ports, 'midiIn')) {
-      const bus = this.findMainBus('in', 'midi');
-      if (bus) connect(this.top, [`input_${bus.id}:midiOut`], `${id}:midiIn`);
-      else this.fail('E_BUS', 'buses', `${node.type}() needs a MIDI input bus`);
-    }
+    placed.add(node);
+    this.addBlock(node, id, scope);
+    if (Object.hasOwn(block.ports, 'midiIn')) connect(scope, this.findMidi(node.type, scope), `${id}:midiIn`);
     return id;
   }
 
@@ -393,11 +475,16 @@ class Compiler {
   private placeNested(node: NestedNode, sources: string[], scope: Scope): string[] {
     const id = this.placeId(node);
     this.addNode(node, id, scope, node.settings).settings['subgraph'] = { const: id };
-    connect(scope, sources, `${id}:in`);
+    this.connectInput(node.type, id, sources, scope);
 
     const inner = { id, nodes: [], edges: [] } as Graph['subgraphs'][number];
     this.subgraphs.push(inner);
-    connect(inner, this.place(node.inner, ['sub_in:out'], inner, true), 'sub_out:in');
+    const isVoice = node.type === 'voices';
+    const around = this.home;
+    if (isVoice) this.home = makeHome(inner);
+    // A voice has no audio input.
+    connect(inner, this.place(node.inner, isVoice ? [] : ['sub_in:out'], inner, true), 'sub_out:in');
+    this.home = around;
     this.removeUnused(inner);
     if (inner.nodes.some((item) => this.observed.has(item.id))) this.observed.add(id);
     return [`${id}:out`];
@@ -450,18 +537,20 @@ class Compiler {
   }
 
   private findId(node: Node): string {
-    let id = this.ids.get(node);
+    const { ids } = this.homeOf(node);
+    let id = ids.get(node);
     if (id === undefined) {
       id = this.makeId('type' in node ? node : { id: undefined, type: node.kind });
-      this.ids.set(node, id);
+      ids.set(node, id);
     }
     return id;
   }
 
   // A node that is placed again is another node with the same settings.
   private placeId(node: FlatNode): string {
-    if (this.placed.has(node)) return this.makeId(node);
-    this.placed.add(node);
+    const { placed } = this.homeOf(node);
+    if (placed.has(node)) return this.makeId(node);
+    placed.add(node);
     return this.findId(node);
   }
 

@@ -66,10 +66,11 @@ function writeBlock(name: string, block: BlockSpec): string {
   let text = '';
   let fields = '';
 
-  if (block.countSetting === 'steps') {
-    const [steps, step] = [block.settings['steps']!, block.settings['step1']!];
-    fields += `  /** ${steps.min} to ${steps.max} steps, each ${step.min} to ${step.max} ${step.unit}. */\n`;
-    fields += `  steps?: readonly (${settingType(step)})[];\n`;
+  if (block.countSetting === 'steps' || block.countSetting === 'notes') {
+    const list = block.countSetting;
+    const [count, item] = [block.settings[list]!, block.settings[`${list.slice(0, -1)}1`]!];
+    fields += `  /** ${count.min} to ${count.max} ${list}, each ${item.min} to ${item.max} ${item.unit}. */\n`;
+    fields += `  ${list}?: readonly (${settingType(item)})[];\n`;
   } else if (block.countSetting) {
     const groups = block.countSetting;
     if (groups !== 'bands' && groups !== 'zones') throw new Error(`${name}: ${groups} cannot be numbered`);

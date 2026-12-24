@@ -30,6 +30,7 @@ export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
 
   for (const { scope, path, inSubgraph } of scopes) checkScope(scope, path, inSubgraph);
   checkNesting();
+  checkVoices();
   checkModulation();
   for (const { scope, path } of scopes) checkFeedback(scope, path);
   checkStreams();
@@ -77,6 +78,11 @@ export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
       if (!from) fail('E_PORT', `${at}.from`, `No such output: ${edge.from}`);
       if (!to) fail('E_PORT', `${at}.to`, `No such input: ${edge.to}`);
       if (from && to && from !== to) fail('E_PORT', at, 'Audio and MIDI ports cannot be connected');
+      // Sources run before the MIDI blocks, so they would never hear them.
+      const sender = byId.get(splitEnd(edge.from)[0]);
+      const target = byId.get(splitEnd(edge.to)[0]);
+      if (from === 'midi' && to === 'midi' && sender && target && isMidiBlock(sender) && isModSource(target))
+        fail('E_PORT', at, 'Modulation sources only take MIDI from an input');
     });
     if (hasCycle(nodes, edges)) fail('E_CYCLE', `${path}.edges`, 'Loops are only possible with a feedback node');
   }
@@ -131,6 +137,58 @@ export function checkConnections(graph: Graph, catalog: Catalog): Problem[] {
     else if (deepest > maxSubgraphDepth) fail('E_NESTING', 'subgraphs', 'Subgraphs are nested more than 4 deep');
     if (top.nodes > maxGraphNodes)
       fail('E_SCHEMA', 'graph', 'More than 4096 nodes once every subgraph is copied into place');
+  }
+
+  // ---- Voices
+
+  // Whether the block changes the MIDI of the whole plugin.
+  function isMidiBlock({ type }: GraphNode): boolean {
+    return type !== 'busIn' && lookUp(catalog.blocks[type]!.ports, 'midiOut') !== undefined;
+  }
+
+  function isModSource({ type }: GraphNode): boolean {
+    return catalog.blocks[type]!.modSource !== undefined;
+  }
+
+  // Adds the subgraphs that the nodes run, at any depth. Those of voices nodes only count when asked for.
+  function collectSubgraphs(nodes: GraphNode[], ofVoices: boolean, found = new Set<string>()): Set<string> {
+    for (const node of nodes) {
+      if (!usesSubgraph(node) || (node.type === 'voices') !== ofVoices) continue;
+      const subgraph = subgraphs.find(({ id }) => id === findConst(node, 'subgraph'));
+      if (!subgraph || found.has(subgraph.id)) continue;
+      found.add(subgraph.id);
+      collectSubgraphs(subgraph.nodes, false, found);
+    }
+    return found;
+  }
+
+  function checkVoices(): void {
+    const inside = collectSubgraphs(graph.graph.nodes, true);
+    const outside = collectSubgraphs(graph.graph.nodes, false);
+
+    const check = (nodes: GraphNode[], path: string, isTop: boolean, isOutside: boolean, isInside: boolean) =>
+      nodes.forEach((node, index) => {
+        const at = `${path}.nodes[${index}]`;
+        if (isOutside && needsVoice(node)) fail('E_VOICES', at, `${node.type} only works inside voices`);
+        if (isInside && isMidiBlock(node)) fail('E_VOICES', at, `${node.type} cannot be inside voices`);
+        if (node.type !== 'voices') return;
+        if (!isTop) fail('E_VOICES', at, 'voices cannot be inside a subgraph');
+        else if (graph.plugin.kind !== 'instrument') fail('E_VOICES', at, 'Only an instrument can have voices');
+        const number = (name: string) =>
+          Number(findConst(node, name) ?? catalog.blocks['voices']!.settings[name]!.default);
+        if (number('unison') > number('count'))
+          fail('E_RANGE', `${at}.settings.unison`, 'Must not be larger than count');
+      });
+    check(graph.graph.nodes, 'graph', true, true, false);
+    subgraphs.forEach(({ id, nodes }, index) =>
+      check(nodes, `subgraphs[${index}]`, false, outside.has(id), inside.has(id)),
+    );
+
+    // The screen could not tell the voices apart.
+    (graph.streams ?? []).forEach((stream, index) => {
+      if (subgraphs.some(({ id, nodes }) => inside.has(id) && nodes.some((node) => node.id === stream.node)))
+        fail('E_VOICES', `streams[${index}].node`, 'Nodes inside voices cannot have a stream');
+    });
   }
 
   // ---- Modulation
@@ -306,7 +364,12 @@ function findConst(node: GraphNode, name: string) {
 }
 
 function usesSubgraph({ type }: GraphNode): boolean {
-  return type === 'oversample' || type === 'feedback';
+  return type === 'oversample' || type === 'feedback' || type === 'voices';
+}
+
+// Whether the block needs the note of a voice.
+function needsVoice({ type }: GraphNode): boolean {
+  return ['voice', 'oscillator', 'wavetable', 'fm', 'sampler'].includes(type);
 }
 
 // Where a value lies in the setting's range, from 0 to 1 on its scale.

@@ -50,8 +50,10 @@ export interface BranchNode extends BlockFields {
 /** A block that runs its content as a subgraph. */
 export interface NestedNode extends BlockFields {
   readonly kind: 'nested';
-  readonly type: 'feedback' | 'oversample';
+  readonly type: 'feedback' | 'oversample' | 'voices';
   readonly inner: Node;
+  /** Modulation sources that all voices have in common. Only for voices. */
+  readonly shared?: readonly Node[] | undefined;
 }
 
 /** The signal of the sidechain input bus. */
@@ -59,5 +61,11 @@ export interface SidechainNode {
   readonly kind: 'sidechain';
 }
 
+/** Sends its input to an output bus, and nothing to the next node. */
+export interface OutputNode {
+  readonly kind: 'output';
+  readonly bus: string;
+}
+
 /** A piece of the processing graph, made by the functions of `@react2ap/sdk/dsp`. */
-export type Node = BlockNode | GroupNode | BranchNode | NestedNode | SidechainNode;
+export type Node = BlockNode | GroupNode | BranchNode | NestedNode | SidechainNode | OutputNode;

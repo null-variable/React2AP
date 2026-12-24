@@ -73,7 +73,41 @@ export function oversample(
   return markOrigin({ kind: 'nested', type: 'oversample', id, settings: { factor, ...settings }, inner });
 }
 
+export interface VoicesOptions {
+  id?: string;
+  /** What one voice plays. Modulation sources used only in here are made once for each voice. */
+  voice: Node;
+  /** Modulation sources that all voices have in common, even if only `voice` uses them. */
+  shared?: readonly Node[];
+  /** The most notes at once, 1 to 64, default 16. */
+  count?: number;
+  mode?: Setting<'poly' | 'mono' | 'legato'>;
+  /** How long the pitch takes to the next note, 0 to 5000 ms. */
+  glideMs?: Setting<number>;
+  /** The voice that a new note takes when all are in use. */
+  steal?: Setting<'oldest' | 'quietest'>;
+  /** Voices for each note, 1 to 8. Must not be larger than `count`. */
+  unison?: number;
+  /** From the lowest to the highest copy, 0 to 100 cents, default 20. */
+  unisonDetune?: Setting<number>;
+  /** 0 to 100 %, default 50. */
+  unisonSpread?: Setting<number>;
+  /** 0 to 48 semitones, default 2. */
+  bendRange?: Setting<number>;
+  mpe?: boolean;
+}
+
+/** Plays each note with its own copy of `voice`. Only for instruments. */
+export function voices({ id, voice, shared, ...settings }: VoicesOptions): Node {
+  return markOrigin({ kind: 'nested', type: 'voices', id, settings: { ...settings }, inner: voice, shared });
+}
+
 /** The signal of the input bus with the id `sidechain`. */
 export function sidechain(): Node {
   return { kind: 'sidechain' };
+}
+
+/** Ends a chain and sends its signal to an output bus other than the main one. */
+export function output(bus: string): Node {
+  return { kind: 'output', bus };
 }
