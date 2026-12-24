@@ -11,7 +11,7 @@ import {
 import { readContract } from './contracts.ts';
 
 // The connection functions and the compiler make these.
-const structural = new Set(['busIn', 'busOut', 'mix', 'crossover', 'select', 'oversample', 'feedback']);
+const structural = new Set(['busIn', 'busOut', 'mix', 'crossover', 'select', 'oversample', 'feedback', 'voices']);
 
 const target = new URL('../src/dsp/blocks.generated.ts', import.meta.url);
 

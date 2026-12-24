@@ -84,6 +84,10 @@ export interface FilterOptions extends CommonOptions {
   gain?: Setting<number> | Mod;
   /** Default "12". */
   slope?: Setting<'6' | '12' | '24' | '36' | '48' | 6 | 12 | 24 | 36 | 48>;
+  /** Default "svf". */
+  model?: Setting<'svf' | 'ladder'>;
+  /** 0 to 36 dB, default 0. */
+  drive?: Setting<number> | Mod;
 }
 
 export function filter(options: FilterOptions = {}): Node {
@@ -711,6 +715,124 @@ export interface MidiSourceOptions extends CommonOptions {
 
 export function midiSource(options: MidiSourceOptions = {}): Node {
   return block('midiSource', options);
+}
+
+export interface VoiceOptions extends CommonOptions {
+  /** Default "velocity". */
+  source?: 'pitch' | 'velocity' | 'releaseVelocity' | 'gate' | 'pressure' | 'timbre' | 'random';
+  /** The id under which the screen receives the value. Without it nothing is sent. */
+  stream?: string;
+}
+
+export function voice(options: VoiceOptions = {}): Node {
+  return block('voice', options);
+}
+
+export interface OscillatorOptions extends CommonOptions {
+  /** -48 to 48 semitones, default 0. */
+  transpose?: Setting<number> | Mod;
+  /** -100 to 100 cents, default 0. */
+  fine?: Setting<number> | Mod;
+  /** Default true. */
+  keyTrack?: Setting<boolean>;
+  /** -120 to 12 dB, default -12. */
+  level?: Setting<number> | Mod;
+  /** Default "saw". */
+  shape?: Setting<'sine' | 'triangle' | 'saw' | 'square'>;
+  /** 1 to 99 %, default 50. */
+  pulseWidth?: Setting<number> | Mod;
+  /** 0 to 360, default 0. */
+  phase?: Setting<number>;
+  /** Default false. */
+  randomPhase?: Setting<boolean>;
+  /** 1 to 8, default 1. */
+  unison?: number;
+  /** 0 to 100 cents, default 20. */
+  detune?: Setting<number> | Mod;
+  /** 0 to 100 %, default 50. */
+  spread?: Setting<number> | Mod;
+}
+
+export function oscillator(options: OscillatorOptions = {}): Node {
+  return block('oscillator', options);
+}
+
+export interface WavetableOptions extends CommonOptions {
+  /** -48 to 48 semitones, default 0. */
+  transpose?: Setting<number> | Mod;
+  /** -100 to 100 cents, default 0. */
+  fine?: Setting<number> | Mod;
+  /** Default true. */
+  keyTrack?: Setting<boolean>;
+  /** -120 to 12 dB, default -12. */
+  level?: Setting<number> | Mod;
+  table: ResourceRef;
+  /** 0 to 100 %, default 0. */
+  position?: Setting<number> | Mod;
+  /** 0 to 360, default 0. */
+  phase?: Setting<number>;
+  /** Default false. */
+  randomPhase?: Setting<boolean>;
+  /** 1 to 8, default 1. */
+  unison?: number;
+  /** 0 to 100 cents, default 20. */
+  detune?: Setting<number> | Mod;
+  /** 0 to 100 %, default 50. */
+  spread?: Setting<number> | Mod;
+}
+
+export function wavetable(options: WavetableOptions): Node {
+  return block('wavetable', options);
+}
+
+export interface FmOptions extends CommonOptions {
+  /** -48 to 48 semitones, default 0. */
+  transpose?: Setting<number> | Mod;
+  /** -100 to 100 cents, default 0. */
+  fine?: Setting<number> | Mod;
+  /** Default true. */
+  keyTrack?: Setting<boolean>;
+  /** -120 to 12 dB, default -12. */
+  level?: Setting<number> | Mod;
+  /** Default "1". */
+  algorithm?: Setting<'1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8>;
+  /** 0.125 to 32 ratio, default 1. */
+  ratio1?: Setting<number> | Mod;
+  /** 0.125 to 32 ratio, default 1. */
+  ratio2?: Setting<number> | Mod;
+  /** 0.125 to 32 ratio, default 1. */
+  ratio3?: Setting<number> | Mod;
+  /** 0.125 to 32 ratio, default 1. */
+  ratio4?: Setting<number> | Mod;
+  /** 0 to 100 %, default 100. */
+  level1?: Setting<number> | Mod;
+  /** 0 to 100 %, default 0. */
+  level2?: Setting<number> | Mod;
+  /** 0 to 100 %, default 0. */
+  level3?: Setting<number> | Mod;
+  /** 0 to 100 %, default 0. */
+  level4?: Setting<number> | Mod;
+  /** 0 to 100 %, default 0. */
+  feedback?: Setting<number> | Mod;
+}
+
+export function fm(options: FmOptions = {}): Node {
+  return block('fm', options);
+}
+
+export interface NoiseOptions extends CommonOptions {
+  /** Default "white". */
+  color?: Setting<'white' | 'pink' | 'brown'>;
+  /** -120 to 12 dB, default -12. */
+  level?: Setting<number> | Mod;
+  /** Default true. */
+  stereo?: Setting<boolean>;
+  /** 0 to 65535, default 0. */
+  seed?: number;
+}
+
+export function noise(options: NoiseOptions = {}): Node {
+  return block('noise', options);
 }
 
 export interface AnalyzerOptions extends CommonOptions {

@@ -187,6 +187,7 @@ test('resources are looked up below the resources folder', () => {
     { id: 'ir', kind: 'impulse', default: 'resources/hall.wav', userSelectable: true },
   ]);
   expect(codesOf(build(processor))).toEqual(['E_PARAM_REF']);
+  expect(codesOf(build(processor, { resources: { ir: { kind: 'wavetable' } } }))).toEqual(['E_UNIT']);
   expect(codesOf(build(processor, { resources: { ir: { kind: 'impulse', default: '../hall.wav' } } }))).toEqual([
     'E_SCHEMA',
   ]);

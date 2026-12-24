@@ -27,6 +27,8 @@ export interface SettingSpec {
   max?: number;
   scale?: { kind: 'linear' | 'log' };
   options?: string[];
+  /** The kind of file a resource setting takes. */
+  resourceKind?: 'impulse' | 'sample' | 'wavetable';
   /** Null when the engine works it out. Missing when the setting is required. */
   default?: number | boolean | string | number[] | null;
   minLength?: number;

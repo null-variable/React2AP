@@ -519,7 +519,7 @@ class Checker {
       if (form === 'const') this.checkConst(value[form], at, name, spec, count);
       else if (form === 'param') this.checkParameterUse(value[form], at, name, spec, count);
       else if (form === 'beats') this.checkBeats(value[form], at);
-      else this.checkResourceUse(value[form], at);
+      else this.checkResourceUse(value[form], at, spec);
     } else if (Object.hasOwn(value, 'mod')) {
       if (spec.latency) this.fail('E_LATENCY_PARAM', path, `${name} cannot be modulated`);
       else if (this.accepts('mod', path, name, spec)) this.checkModulation(value, path, name, spec, count);
@@ -570,12 +570,12 @@ class Checker {
     return false;
   }
 
-  private checkResourceUse(value: unknown, path: string): void {
+  private checkResourceUse(value: unknown, path: string, spec: SettingSpec): void {
     const id = this.readIdentifier(value, path);
     if (id === undefined) return;
     if (!this.resources.has(id)) return this.fail('E_PARAM_REF', path, `No such resource: ${id}`);
-    // Impulse responses are the only resources the current blocks take.
-    if (this.resources.get(id) !== 'impulse') this.fail('E_UNIT', path, 'Expected an impulse resource');
+    if (this.resources.get(id) !== spec.resourceKind)
+      this.fail('E_UNIT', path, `Expected a resource of the kind ${spec.resourceKind}`);
   }
 
   private checkBeats(value: unknown, path: string): void {
