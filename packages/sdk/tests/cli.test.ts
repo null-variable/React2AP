@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import type { Readable } from 'node:stream';
 import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coreFolder, readContract, runnerFile } from '../scripts/contracts.ts';
+import { coreFolder, linkPlugins, readContract, runnerFile } from '../scripts/contracts.ts';
 import type { Catalog } from '../src/cli/graph/catalog.ts';
 import { compile as compileGraph } from '../src/cli/graph/compile.ts';
 import { serializeLock } from '../src/cli/graph/lock.ts';
@@ -534,6 +534,7 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     expect(run(folder, ['dev', '--mock', '--format', 'clap']).status).toBe(2);
     expect(run(folder, ['dev', '--format', 'clap,vst3']).status).toBe(2);
     expect(run(folder, ['dev', '--format', 'auv3']).status).toBe(2);
+    expect(run(folder, ['dev', '--format', 'standalone']).status).toBe(2);
     expect(run(folder, ['dev', '--mock', '--port', '70000']).status).toBe(2);
   }, 30_000);
 
@@ -550,7 +551,7 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     const engine = makeProject({});
     mkdirSync(join(engine, 'bin'));
     symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'junction');
-    symlinkSync(join(coreFolder, 'build/release'), join(engine, 'plugins'), 'junction');
+    linkPlugins(engine);
     copyFileSync(runnerFile, join(engine, 'bin', basename(runnerFile)));
     return engine;
   };
@@ -756,6 +757,10 @@ exit $(cat close)
       expect(page).not.toContain('mock');
       expect(spawnSync('codesign', ['--verify', '--deep', '--strict', file]).status).toBe(0);
     }
+    // Without it, the system gives the app no sound to work on.
+    const shown = spawnSync('codesign', ['--display', '--entitlements', '-', '--xml', join(folder, 'dist/A_B.app')], { encoding: 'utf8' });
+    expect(shown.stdout).toContain('com.apple.security.device.audio-input');
+    expect(build('--skip-tests', '--format', 'standalone')).toMatchObject({ status: 1, problems: [{ code: 'E_PLATFORM' }] });
     const plist = join(folder, 'dist/A_B.component/Contents/Info.plist');
     const info = JSON.parse(spawnSync('plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }).stdout);
     expect(info).toMatchObject({
@@ -826,21 +831,23 @@ exit $(cat close)
     const dist = join(realpathSync.native(folder), 'dist');
     const clap = join(dist, 'A_B_/A_B..clap');
     const vst3 = join(dist, 'A_B..vst3');
-    expect(made.bundles.map(({ file }: { file: string }) => file)).toEqual([clap, vst3]);
+    const app = join(dist, 'A_B. App/A_B..exe');
+    expect(made.bundles.map(({ file }: { file: string }) => file)).toEqual([clap, vst3, app]);
+    expect(statSync(app).isFile()).toBe(true);
     expect(statSync(clap).isFile()).toBe(true);
     expect(statSync(join(vst3, 'Contents/x86_64-win/A_B..vst3')).isFile()).toBe(true);
     const graph = readFileSync(join(folder, '.react2ap/graph.json'), 'utf8');
-    for (const resources of [join(folder, 'dist/A_B_/Resources'), join(vst3, 'Contents/Resources')]) {
+    for (const resources of [join(dist, 'A_B_/Resources'), join(vst3, 'Contents/Resources'), join(dist, 'A_B. App/Resources')]) {
       expect(readFileSync(join(resources, 'graph.json'), 'utf8')).toBe(graph);
       expect(existsSync(join(resources, 'ui/index.html'))).toBe(true);
     }
     const unchanged = (result: { bundles: { unchanged: boolean }[] }) => result.bundles.map((bundle) => bundle.unchanged);
-    expect(unchanged(build('--skip-tests'))).toEqual([true, true]);
+    expect(unchanged(build('--skip-tests'))).toEqual([true, true, true]);
 
     // The program stays when only the declaration changes, as a DAW may have it loaded.
     const madeAt = statSync(clap).mtimeMs;
     writeFileSync(join(folder, 'plugin.config.ts'), declaration.replace('max: 12', 'max: 6'));
-    expect(unchanged(build('--skip-tests'))).toEqual([false, false]);
+    expect(unchanged(build('--skip-tests'))).toEqual([false, false, false]);
     expect(statSync(clap).mtimeMs).toBe(madeAt);
     expect(readFileSync(join(folder, 'dist/A_B_/Resources/graph.json'), 'utf8')).not.toBe(graph);
 
@@ -910,6 +917,8 @@ require('node:fs').appendFileSync(process.argv[3], 'signed');\n`);
       expect(readFileSync(join(folder, '.react2ap/cache/build.json'), 'utf8')).not.toContain('secret');
       expect(build(none)).toMatchObject({ status: 0, bundles: [{ unchanged: false }] });
       expect(readFileSync(program, 'latin1')).not.toEndWith('signed');
+      expect(build(good, '--sign', '--format', 'standalone')).toMatchObject({ status: 0 });
+      expect(readFileSync(join(folder, 'dist/Test App/Test.exe'), 'latin1')).toEndWith('signed');
     } else {
       // Notarization needs an account. Without one it fails, after the bundle has been signed.
       const variables = { REACT2AP_SIGN_IDENTITY: '-', REACT2AP_NOTARY_PROFILE: 'react2ap-test-without-account' };

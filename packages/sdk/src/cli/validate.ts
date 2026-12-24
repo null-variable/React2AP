@@ -41,8 +41,9 @@ export async function validateBundle(
   format: BundleFormat,
   plugin: PluginInfo,
 ): Promise<ValidatedBundle> {
-  if (format === 'auv3') {
-    const reason = 'auval only sees an extension after its app is installed';
+  if (format === 'auv3' || format === 'standalone') {
+    const reason =
+      format === 'auv3' ? 'auval only sees an extension after its app is installed' : 'there is no validator for programs';
     return { validation: { status: 'skipped', reason }, problems: [], warnings: [] };
   }
   const validate = { clap: validateClap, vst3: validateVst3, au: validateAudioUnit }[format];

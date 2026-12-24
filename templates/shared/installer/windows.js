@@ -17,6 +17,7 @@ const { plugin } = JSON.parse(readFileSync('.react2ap/graph.json', 'utf8'));
 const fileOf = (wanted) => bundles.find(({ format }) => format === wanted).file;
 const vst3 = fileOf('vst3');
 const clap = dirname(fileOf('clap')); // The file belongs to the folder around it.
+const app = fileOf('standalone');
 
 const quote = (text) => `"${text.replaceAll('"', '""')}"`;
 // Inno Setup takes a brace for the start of a constant.
@@ -32,6 +33,9 @@ const settings = {
   ClapName: literal(basename(clap)),
   Vst3Source: quote(vst3),
   Vst3Name: literal(basename(vst3)),
+  AppSource: quote(dirname(app)),
+  AppFile: literal(basename(app)),
+  AppTitle: literal(basename(app, '.exe')),
   ...(plugin.ui ? { HasScreen: '1' } : {}),
 };
 const lines = Object.entries(settings).map(([name, value]) => `#define ${name} ${value}\n`);

@@ -2,7 +2,7 @@
 // stay out of the project. Nothing here prints or stores the command for Windows, which may have a password in it.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { findProgram, runTool, signBundle, type BundleFormat, type BundlePlace } from './bundle.ts';
 import type { Problem } from './graph/graph.ts';
 
@@ -66,9 +66,10 @@ function signForWindows(root: string, bundles: SignedBundle[], command: string):
     for (const { format, place } of bundles) {
       const program = findProgram(place, format);
       // A copy with a plain name, because the shell reads some characters of a plugin's name in its own way.
-      const copy = join(folder, 'plugin.dll');
+      const name = extname(program) === '.exe' ? 'plugin.exe' : 'plugin.dll';
+      const copy = join(folder, name);
       cpSync(program, copy);
-      const { status, stdout, stderr } = spawnSync(`${command} ${workFolder.replaceAll('/', '\\')}\\plugin.dll`, {
+      const { status, stdout, stderr } = spawnSync(`${command} ${workFolder.replaceAll('/', '\\')}\\${name}`, {
         cwd: root,
         shell: true,
         encoding: 'utf8',

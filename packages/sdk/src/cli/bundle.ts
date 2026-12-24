@@ -6,7 +6,7 @@ import { hashPath } from './cache.ts';
 import type { Graph, PluginInfo, Problem } from './graph/graph.ts';
 import { checkPresets, presetFolder } from './presets.ts';
 
-export type BundleFormat = 'clap' | 'vst3' | 'au' | 'auv3';
+export type BundleFormat = 'clap' | 'vst3' | 'au' | 'auv3' | 'standalone';
 
 interface FormatInfo {
   /** The name in the engine. */
@@ -21,6 +21,8 @@ export const bundleFormats: Record<BundleFormat, FormatInfo> = {
   vst3: { source: 'React2AP.vst3', extension: '.vst3', plugin: '' },
   au: { source: 'React2AP.component', extension: '.component', plugin: '' },
   auv3: { source: 'React2AP.app', extension: '.app', plugin: 'Contents/PlugIns/React2AP.appex' },
+  // Only for Windows. On macOS the app of auv3 runs the plugin.
+  standalone: { source: 'React2AP.exe', extension: '.exe', plugin: '' },
 };
 
 const audioUnitTags: Record<PluginInfo['kind'], string> = {
@@ -31,7 +33,7 @@ const audioUnitTags: Record<PluginInfo['kind'], string> = {
 
 const platformFormats: Partial<Record<NodeJS.Platform, BundleFormat[]>> = {
   darwin: ['clap', 'vst3', 'au', 'auv3'],
-  win32: ['clap', 'vst3'],
+  win32: ['clap', 'vst3', 'standalone'],
 };
 
 /** The formats that can be made on this system. */
@@ -42,7 +44,12 @@ export function checkPlatform(formats: BundleFormat[]): Problem[] {
   const fail = (message: string) => [{ code: 'E_PLATFORM', path: '', message }];
   if (availableFormats.length === 0) return fail(`Plugins can only be made on macOS and Windows, not on ${process.platform}`);
   const missing = formats.filter((format) => !availableFormats.includes(format));
-  return missing.length === 0 ? [] : fail(`${missing.join(' and ')} can only be made on macOS`);
+  if (missing.length === 0) return [];
+  return fail(
+    process.platform === 'win32'
+      ? `${missing.join(' and ')} can only be made on macOS`
+      : `${missing.join(' and ')} can only be made on Windows. On macOS the app of auv3 runs the plugin on its own`,
+  );
 }
 
 export interface BundleContents {
@@ -70,6 +77,9 @@ export function findContents(root: string, graph: Graph): BundleContents {
   };
 }
 
+/** Formats that are a single file on Windows. The engine looks for the folder Resources next to it. */
+const isSingleFile = (format: BundleFormat): boolean => format === 'clap' || format === 'standalone';
+
 export interface BundlePlace {
   /** What a host loads. */
   file: string;
@@ -82,9 +92,9 @@ export function placeBundle(folder: string, plugin: PluginInfo, format: BundleFo
   // Names may have characters that files cannot have.
   const name = plugin.name.replace(/[\p{Cc}/\\:*?"<>|]/gu, '_').replace(/^\./, '_');
   const fileName = name + bundleFormats[format].extension;
-  if (process.platform !== 'win32' || format !== 'clap') return { file: join(folder, fileName), whole: join(folder, fileName) };
-  // The engine looks for the folder Resources next to the file. Windows drops dots and spaces at the end of a name.
-  const whole = join(folder, name.replace(/[. ]+$/, '_'));
+  if (process.platform !== 'win32' || !isSingleFile(format)) return { file: join(folder, fileName), whole: join(folder, fileName) };
+  // Each has a folder of its own. Windows drops dots and spaces at the end of a name.
+  const whole = join(folder, format === 'standalone' ? `${name} App` : name.replace(/[. ]+$/, '_'));
   return { file: join(whole, fileName), whole };
 }
 
@@ -136,11 +146,11 @@ const windowsFolder = 'Contents/x86_64-win';
 
 /** The program in a bundle for Windows. Hosts look for a file with the name of the bundle. */
 export const findProgram = ({ file }: BundlePlace, format: BundleFormat): string =>
-  format === 'clap' ? file : join(file, windowsFolder, basename(file));
+  isSingleFile(format) ? file : join(file, windowsFolder, basename(file));
 
 function makeWindowsBundle(place: BundlePlace, { format, source, ...parts }: BundleParts): void {
   const { file, whole } = place;
-  const isFile = format === 'clap';
+  const isFile = isSingleFile(format);
   const program = findProgram(place, format);
   const sourceProgram = isFile ? source : join(source, windowsFolder, bundleFormats[format].source);
   const resources = isFile ? join(whole, 'Resources') : join(file, 'Contents/Resources');

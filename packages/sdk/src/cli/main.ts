@@ -33,8 +33,9 @@ commands:
     --port <n>     the port of the server, by default the first free one from 5173 on
   build            test the plugin, make the bundles that hosts load and check them with clap-validator,
                    pluginval and auval, as far as these are installed
-    --format <list>  which ones, such as clap,vst3. By default all that the system can make: clap and vst3, and on
-                   macOS also au and auv3
+    --format <list>  which ones, such as clap,vst3. By default all that the system can make: clap and vst3, on
+                   macOS also au and auv3, whose app runs the plugin on its own, and on Windows standalone, a program
+                   that does
     --skip-tests   do not test it first
     --sign         sign the bundles in your name. On macOS they are notarized too, with the certificate in
                    REACT2AP_SIGN_IDENTITY and the notarytool profile in REACT2AP_NOTARY_PROFILE. On Windows the
@@ -147,7 +148,7 @@ async function run(args: string[]): Promise<number> {
   if (unknown !== undefined)
     return failUsage(`--format does not know '${unknown}'. There are ${Object.keys(bundleFormats).join(', ')}`);
   if (mock && values.format !== undefined) return failUsage('dev takes only one of --mock and --format');
-  if (command === 'dev' && values.format !== undefined && (formats.length > 1 || formats[0] === 'auv3'))
+  if (command === 'dev' && values.format !== undefined && (formats.length > 1 || !['clap', 'vst3', 'au'].includes(formats[0]!)))
     return failUsage('dev --format takes one of clap, vst3, au');
   if (port !== undefined && !(/^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535))
     return failUsage('--port has to be a number from 1 to 65535');

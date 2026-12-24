@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coreFolder, runnerFile } from '../../sdk/scripts/contracts.ts';
+import { coreFolder, linkPlugins, runnerFile } from '../../sdk/scripts/contracts.ts';
 
 const packages = fileURLToPath(new URL('../..', import.meta.url));
 const modules = join(packages, '../node_modules');
@@ -74,7 +74,7 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
     for (const scope of ['@react2ap', '@types']) mkdirSync(join(folder, 'node_modules', scope), { recursive: true });
     symlinkSync(join(packages, 'sdk'), join(folder, 'node_modules/@react2ap/sdk'), 'junction');
     for (const module of ['react', 'react-dom']) symlinkSync(join(modules, module), join(folder, 'node_modules', module), 'junction');
-    if (!existsSync(join(engine, 'plugins'))) symlinkSync(join(coreFolder, 'build/release'), join(engine, 'plugins'), 'junction');
+    if (!existsSync(join(engine, 'plugins'))) linkPlugins(engine);
 
     const built = run(folder, ['build', '--json', '--skip-tests'], sdkCommand);
     expect(built.status).toBe(0);
@@ -95,10 +95,15 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
     expect(readFileSync(join(vst3, 'Contents/Resources/graph.json'), 'utf8')).toBe(graph);
     expect(existsSync(join(clap, 'Warm Filter.clap'))).toBe(true);
     expect(existsSync(join(vst3, 'Contents/x86_64-win/Warm Filter.vst3'))).toBe(true);
-
     const { id } = JSON.parse(graph).plugin;
+    const app = join(process.env['ProgramFiles']!, id, 'App');
+    const shortcut = join(process.env['ProgramData']!, 'Microsoft/Windows/Start Menu/Programs/Warm Filter.lnk');
+    expect(existsSync(join(app, 'Warm Filter.exe'))).toBe(true);
+    expect(readFileSync(join(app, 'Resources/graph.json'), 'utf8')).toBe(graph);
+    expect(existsSync(shortcut)).toBe(true);
+
     expect(spawnSync(join(process.env['ProgramFiles']!, id, 'unins000.exe'), silent).status).toBe(0);
-    for (const end = performance.now() + 20_000; existsSync(clap) || existsSync(vst3); await Bun.sleep(100))
+    for (const end = performance.now() + 20_000; [clap, vst3, app, shortcut].some((path) => existsSync(path)); await Bun.sleep(100))
       if (performance.now() > end) throw new Error('The plugin is still installed');
   }, 180_000);
 

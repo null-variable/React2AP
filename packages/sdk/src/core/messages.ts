@@ -87,7 +87,7 @@ export interface Hello {
   host: {
     name: string | null;
     version: string | null;
-    format: 'clap' | 'vst3' | 'au' | 'auv3' | 'devhost' | 'mock';
+    format: 'clap' | 'vst3' | 'au' | 'auv3' | 'standalone' | 'devhost' | 'mock';
     os: 'macos' | 'windows' | 'linux';
     offline: boolean;
   };

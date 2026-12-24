@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The checkout of React2AP-core, next to this repository unless REACT2AP_CORE says otherwise. */
@@ -12,6 +12,17 @@ export const runnerFile = join(
   'build/release',
   process.platform === 'win32' ? 'react2ap_runner.exe' : 'react2ap_runner',
 );
+
+/** Gives the folder `engine` the prebuilt plugins of the checkout, as an engine package has them. */
+export function linkPlugins(engine: string): void {
+  const built = join(coreFolder, 'build/release');
+  const plugins = join(engine, 'plugins');
+  if (process.platform !== 'win32') return symlinkSync(built, plugins);
+  // The build keeps the app elsewhere.
+  mkdirSync(plugins);
+  for (const file of ['React2AP.clap', 'React2AP.vst3', 'standalone/React2AP.exe'])
+    cpSync(join(built, file), join(plugins, basename(file)), { recursive: true });
+}
 
 export function readContract(path: string): unknown {
   return JSON.parse(readFileSync(join(coreFolder, 'contracts', path), 'utf8'));

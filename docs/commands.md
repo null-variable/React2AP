@@ -45,14 +45,21 @@ Tests the plugin, builds the screen and writes the plugins to `dist/`.
 | `clap` | macOS, Windows | `<name>.clap`; on Windows in a folder with its `Resources` |
 | `vst3` | macOS, Windows | `<name>.vst3` |
 | `au` | macOS | `<name>.component` |
-| `auv3` | macOS | `<name>.app`, which holds the Audio Unit extension |
+| `auv3` | macOS | `<name>.app`, which holds the Audio Unit extension and runs the plugin on its own |
+| `standalone` | Windows | `<name>.exe`, which runs the plugin on its own, in the folder `<name> App` with its `Resources` |
 
 Each system makes only its own plugins, so build on both to release for both.
 
 The build then checks the plugins with [clap-validator](https://github.com/free-audio/clap-validator),
 [pluginval](https://github.com/Tracktion/pluginval) and auval. auval is part of macOS. Install the other two yourself;
 without them the build warns that a plugin was not checked. An `auv3` is not checked, because auval sees it only after
-its app is installed.
+its app is installed, and there is no validator for a `standalone` program.
+
+### Run it without a DAW
+
+Open the app that `auv3` makes on macOS, or the program that `standalone` makes on Windows. It has settings for the audio
+devices, the test signal and the tempo, and a keyboard for notes. It keeps the test signal, the tempo, whether the
+keyboard is on and the values of the plugin until the next start.
 
 ### Try it in a DAW
 
@@ -82,7 +89,7 @@ On macOS the plugins are also notarized by Apple. This needs Apple's command lin
 ## Installer for Windows
 
 New projects have an example in `installer/` for [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later. It also
-installs WebView2, which shows the screen, on systems without it.
+installs WebView2, which shows the screen, on systems without it, and puts the standalone program in the start menu.
 
 ```sh
 npm run installer

@@ -20,10 +20,15 @@ WizardStyle=modern
 ; What an earlier version had and this one does not.
 Type: filesandordirs; Name: "{commoncf64}\CLAP\{#ClapName}"
 Type: filesandordirs; Name: "{commoncf64}\VST3\{#Vst3Name}"
+Type: filesandordirs; Name: "{app}\App"
 
 [Files]
 Source: "{#ClapSource}\*"; DestDir: "{commoncf64}\CLAP\{#ClapName}"; Flags: recursesubdirs ignoreversion
 Source: "{#Vst3Source}\*"; DestDir: "{commoncf64}\VST3\{#Vst3Name}"; Flags: recursesubdirs ignoreversion
+Source: "{#AppSource}\*"; DestDir: "{app}\App"; Flags: recursesubdirs ignoreversion
+
+[Icons]
+Name: "{autoprograms}\{#AppTitle}"; Filename: "{app}\App\{#AppFile}"
 
 #ifdef HasScreen
 [Code]
