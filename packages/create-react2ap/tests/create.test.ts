@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { coreFolder, runnerFile } from '../../sdk/scripts/contracts.ts';
 
@@ -22,9 +22,9 @@ function makeFolder(): string {
 
 /** The parts of an engine package that checks and tests need. */
 const engine = makeFolder();
-symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
+symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'junction');
 mkdirSync(join(engine, 'bin'));
-copyFileSync(runnerFile, join(engine, 'bin/react2ap_runner'));
+copyFileSync(runnerFile, join(engine, 'bin', basename(runnerFile)));
 
 describe.each(['node', 'bun'])('on %s', (runtime) => {
   const run = (cwd: string, args: string[], file = command, agent = 'npm/11.0.0 node/v24.0.0') => {
@@ -53,9 +53,9 @@ describe.each(['node', 'bun'])('on %s', (runtime) => {
     expect([name, dependencies['@react2ap/sdk']]).toEqual(['warm-filter', `^${version}`]);
 
     for (const scope of ['@react2ap', '@types']) mkdirSync(join(folder, 'node_modules', scope), { recursive: true });
-    symlinkSync(join(packages, 'sdk'), join(folder, 'node_modules/@react2ap/sdk'), 'dir');
+    symlinkSync(join(packages, 'sdk'), join(folder, 'node_modules/@react2ap/sdk'), 'junction');
     for (const module of ['react', 'react-dom', '@types/react', '@types/react-dom'])
-      symlinkSync(join(modules, module), join(folder, 'node_modules', module), 'dir');
+      symlinkSync(join(modules, module), join(folder, 'node_modules', module), 'junction');
 
     const tested = run(folder, ['test', '--json'], sdkCommand);
     expect(JSON.parse(tested.stdout)).toMatchObject({ ok: true, problems: [], warnings: [], tests });

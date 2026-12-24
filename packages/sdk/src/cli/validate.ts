@@ -145,7 +145,7 @@ function pickFailures(output: string): string[] {
 function findTool(name: string, places: string[] = []): string {
   for (const folder of [...(process.env['PATH'] ?? '').split(delimiter), ...places]) {
     if (folder === '') continue;
-    const file = join(folder, name);
+    const file = join(folder, process.platform === 'win32' ? `${name}.exe` : name);
     try {
       accessSync(file, constants.X_OK);
       return file;

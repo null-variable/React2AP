@@ -61,7 +61,8 @@
     "vite": "^8.4.5"
   },
   "optionalDependencies": {
-    "@react2ap/engine-darwin": "0.1.0"
+    "@react2ap/engine-darwin": "0.1.0",
+    "@react2ap/engine-win32-x64": "0.1.0"
   },
   "peerDependencies": {
     "react": ">=18"

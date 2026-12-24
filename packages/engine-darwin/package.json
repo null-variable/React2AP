@@ -12,6 +12,6 @@
   "os": ["darwin"],
   "files": ["bin", "plugins", "contracts", "NOTICE", "LICENSE"],
   "scripts": {
-    "prepack": "node fill.js"
+    "prepack": "node ../fill-engine.js"
   }
 }

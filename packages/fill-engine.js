@@ -1,10 +1,9 @@
-// Copies the engine into this package. It is made in the checkout of React2AP-core by
+// Copies the engine into the package in the current folder. It is made in the checkout of React2AP-core by
 // `cmake --preset package && cmake --build --preset package`.
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const folder = fileURLToPath(new URL('.', import.meta.url));
+const folder = process.cwd();
 const core = process.env['REACT2AP_CORE'] ?? join(folder, '../../../React2AP-core');
 const built = join(core, 'build/package/package');
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));

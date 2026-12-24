@@ -2,7 +2,7 @@
 import { availableParallelism } from 'node:os';
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bundleFormats, bundleName, checkPlatform, findContents, makeBundle, type BundleFormat } from './bundle.ts';
+import { bundleFormats, checkPlatform, findContents, makeBundle, placeBundle, type BundleFormat } from './bundle.ts';
 import { hashPath, hashValue, readCache, writeCache } from './cache.ts';
 import { makeGraph, type CheckResult } from './check.ts';
 import { findBundle, findEngine } from './engine.ts';
@@ -30,7 +30,7 @@ export interface BuildResult extends CheckResult, Partial<Pick<TestResult, 'chec
 }
 
 export async function buildPlugin(root: string, sdkVersion: string, options: BuildOptions): Promise<BuildResult> {
-  const unsupported = checkPlatform();
+  const unsupported = checkPlatform(options.formats);
   if (unsupported.length > 0) return { problems: unsupported, warnings: [], bundles: [] };
   const made = await makeGraph(root, sdkVersion);
   if (made.graph === undefined) return { ...made.result, bundles: [] };
@@ -66,16 +66,17 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
   ];
   mkdirSync(options.out, { recursive: true });
   const copies = sources.map(({ format, source }) => {
-    const file = join(options.out, bundleName(graph.plugin, format));
+    const place = placeBundle(options.out, graph.plugin, format);
+    const { file, whole } = place;
     const input = hashValue([format, hashPath(source), contents]);
     const last = cache.bundles[file];
-    if (last && last.input === input && last.output === hashPath(file))
+    if (last && last.input === input && last.output === hashPath(whole))
       return { format, file, unchanged: true, passed: last.passed };
     const addScreen = (resources: string) => {
       if (graph.plugin.ui) cpSync(screen, join(resources, 'ui'), { recursive: true });
     };
-    makeBundle(file, { root, format, source, graph: made.graph!, files, addScreen });
-    cache.bundles[file] = { input, output: hashPath(file)!, passed: false };
+    makeBundle(place, { root, format, source, graph: made.graph!, files, addScreen });
+    cache.bundles[file] = { input, output: hashPath(whole)!, passed: false };
     return { format, file, unchanged: false, passed: false };
   });
   writeCache(root, cache);

@@ -1,17 +1,18 @@
 // Serves the screen of a project while it is being made: to the development host, to a bundle in a DAW, or to a browser
 // with the mock bridge in place of the engine.
 import { spawn } from 'node:child_process';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createServer, normalizePath, type Plugin } from 'vite';
 import {
   bundleFormats,
-  bundleName,
   checkPlatform,
   findContents,
   makeBundle,
+  placeBundle,
+  retry,
   writeResources,
   type BundleFormat,
 } from './bundle.ts';
@@ -57,11 +58,7 @@ interface Made extends MadeGraph {
 /** Starts the server, which keeps the process running. With the development host, the process ends with its window. */
 export async function startDev(root: string, sdkVersion: string, options: DevOptions): Promise<DevResult> {
   const { target, port, quiet, onCheck } = options;
-  if (target === 'host' && process.platform !== 'darwin') {
-    const message = `The development host only runs on macOS for now, not on ${process.platform}. Use --mock`;
-    return { problems: [{ code: 'E_PLATFORM', path: '', message }], warnings: [] };
-  }
-  const unsupported = target === 'mock' ? [] : checkPlatform();
+  const unsupported = target === 'mock' ? [] : checkPlatform(target === 'host' ? [] : [target]);
   if (unsupported.length > 0) return { problems: unsupported, warnings: [] };
   const hostProgram = target === 'host' ? findHost(findEngine()) : undefined;
   const make = async (): Promise<Made> => {
@@ -193,18 +190,20 @@ function addBundle(root: string, target: 'host' | BundleFormat, made: MadeGraph)
         const next = `${file}.next`;
         rmSync(next, { recursive: true, force: true });
         writeResources(next, parts);
-        rmSync(resources, { recursive: true, force: true });
+        retry(() => rmSync(resources, { recursive: true, force: true }));
         mkdirSync(dirname(resources), { recursive: true });
-        renameSync(next, resources);
+        retry(() => renameSync(next, resources));
         return file;
       }
       const folder = join(root, bundleFolder, target);
+      const place = placeBundle(folder, graph.plugin, target);
+      mkdirSync(folder, { recursive: true });
       // The plugin may have had another name.
-      rmSync(folder, { recursive: true, force: true });
-      const file = join(folder, bundleName(graph.plugin, target));
+      for (const name of readdirSync(folder))
+        if (name !== basename(place.whole)) rmSync(join(folder, name), { recursive: true, force: true });
       const source = findBundle(findEngine(), bundleFormats[target].source);
-      makeBundle(file, { ...parts, format: target, source });
-      return file;
+      makeBundle(place, { ...parts, format: target, source });
+      return place.file;
     },
   };
 }

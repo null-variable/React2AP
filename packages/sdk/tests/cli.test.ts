@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type { Readable } from 'node:stream';
-import { join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { coreFolder, readContract, runnerFile } from '../scripts/contracts.ts';
 import type { Catalog } from '../src/cli/graph/catalog.ts';
@@ -43,7 +43,7 @@ function makeProject(files: Record<string, string>, isModule = true): string {
   const folder = mkdtempSync(join(tmpdir(), 'react2ap-'));
   folders.push(folder);
   mkdirSync(join(folder, 'node_modules/@react2ap'), { recursive: true });
-  symlinkSync(sdkFolder, join(folder, 'node_modules/@react2ap/sdk'), 'dir');
+  symlinkSync(sdkFolder, join(folder, 'node_modules/@react2ap/sdk'), 'junction');
   writeFileSync(join(folder, 'package.json'), JSON.stringify(isModule ? { type: 'module' } : {}));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
   return folder;
@@ -51,7 +51,7 @@ function makeProject(files: Record<string, string>, isModule = true): string {
 
 describe.each(['node', 'bun'])('on %s', (runtime) => {
   const run = (folder: string, args = ['check', '--json'], engine = coreFolder, tools = '') => {
-    const env: NodeJS.ProcessEnv = { ...process.env, REACT2AP_ENGINE: engine, PATH: `${tools}:${process.env['PATH']}` };
+    const env: NodeJS.ProcessEnv = { ...process.env, REACT2AP_ENGINE: engine, PATH: `${tools}${delimiter}${process.env['PATH']}` };
     // bun test sets it, and the shell of a developer does not.
     delete env['NODE_ENV'];
     const { status, stdout, stderr } = spawnSync(runtime, [command, ...args], { cwd: folder, env, encoding: 'utf8' });
@@ -272,9 +272,9 @@ export const resource: ResourceId = 'anything' as string;
     // An engine as it is installed.
     const makeEngine = () => {
       const engine = makeProject({});
-      symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
+      symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'junction');
       mkdirSync(join(engine, 'bin'));
-      copyFileSync(runnerFile, join(engine, 'bin/react2ap_runner'));
+      copyFileSync(runnerFile, join(engine, 'bin', basename(runnerFile)));
       return engine;
     };
     const runTests = (folder: string, ...args: string[]) => {
@@ -371,12 +371,13 @@ export const resource: ResourceId = 'anything' as string;
     });
   });
 
-  describe('the basic checks', () => {
+  // Their stand-in for the runner is a script, which Windows does not run.
+  describe.skipIf(process.platform === 'win32')('the basic checks', () => {
     const names = ['level', 'buffer size', 'latency', 'tail', 'state', 'earlier states', 'bypass'];
     // Runs the real runner, and then `change` on its result, to see that the checks notice.
     const makeEngine = (change = '') => {
       const engine = makeProject({});
-      symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
+      symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'junction');
       mkdirSync(join(engine, 'bin'));
       const script = `#!/usr/bin/env node
 Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spawnSync }]) => {
@@ -536,7 +537,7 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
     expect(run(folder, ['dev', '--mock', '--port', '70000']).status).toBe(2);
   }, 30_000);
 
-  test.if(process.platform !== 'darwin')('build says that it needs macOS', () => {
+  test.if(process.platform === 'linux')('build says that it needs another system', () => {
     const { status, stdout } = run(makeProject({ 'plugin.config.ts': config(`gain({ id: 'a' })`) }), ['build', '--json']);
     expect(status).toBe(1);
     expect(JSON.parse(stdout)).toMatchObject({ problems: [{ code: 'E_PLATFORM' }], bundles: [] });
@@ -548,9 +549,9 @@ Promise.all([import('node:fs'), import('node:child_process')]).then(([fs, { spaw
   const linkEngine = () => {
     const engine = makeProject({});
     mkdirSync(join(engine, 'bin'));
-    symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'dir');
-    symlinkSync(join(coreFolder, 'build/release'), join(engine, 'plugins'), 'dir');
-    copyFileSync(runnerFile, join(engine, 'bin/react2ap_runner'));
+    symlinkSync(join(coreFolder, 'contracts'), join(engine, 'contracts'), 'junction');
+    symlinkSync(join(coreFolder, 'build/release'), join(engine, 'plugins'), 'junction');
+    copyFileSync(runnerFile, join(engine, 'bin', basename(runnerFile)));
     return engine;
   };
 
@@ -807,6 +808,73 @@ exit $(cat close)
     expect(damaged.status).toBe(1);
     expect(damaged.problems).toMatchObject([{ code: 'E_PRESET', file: 'resources/presets/Bad.r2preset' }]);
   }, 180_000);
+
+  test.if(process.platform === 'win32')('build makes plugins for Windows', () => {
+    const engine = linkEngine();
+    const declaration = config(`gain({ id: 'out', db: 'level' })`)
+      .replace(`name: 'Test'`, `name: 'A/B.'`)
+      .replace(`version: '1.0.0'`, `version: '1.0.0', ui: { width: 640, height: 400 }`);
+    const folder = makeProject({ 'plugin.config.ts': declaration });
+    mkdirSync(join(folder, 'src'));
+    writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
+    const build = (...args: string[]) => {
+      const { status, stdout } = run(folder, ['build', '--json', ...args], engine);
+      return { status, ...JSON.parse(stdout) };
+    };
+    const made = build();
+    expect(made).toMatchObject({ status: 0, ok: true, problems: [] });
+    const clap = join(folder, 'dist/A_B_/A_B..clap');
+    const vst3 = join(folder, 'dist/A_B..vst3');
+    expect(made.bundles.map(({ file }: { file: string }) => file)).toEqual([clap, vst3]);
+    expect(statSync(clap).isFile()).toBe(true);
+    expect(statSync(join(vst3, 'Contents/x86_64-win/A_B..vst3')).isFile()).toBe(true);
+    const graph = readFileSync(join(folder, '.react2ap/graph.json'), 'utf8');
+    for (const resources of [join(folder, 'dist/A_B_/Resources'), join(vst3, 'Contents/Resources')]) {
+      expect(readFileSync(join(resources, 'graph.json'), 'utf8')).toBe(graph);
+      expect(existsSync(join(resources, 'ui/index.html'))).toBe(true);
+    }
+    const unchanged = (result: { bundles: { unchanged: boolean }[] }) => result.bundles.map((bundle) => bundle.unchanged);
+    expect(unchanged(build('--skip-tests'))).toEqual([true, true]);
+
+    // The program stays when only the declaration changes, as a DAW may have it loaded.
+    const madeAt = statSync(clap).mtimeMs;
+    writeFileSync(join(folder, 'plugin.config.ts'), declaration.replace('max: 12', 'max: 6'));
+    expect(unchanged(build('--skip-tests'))).toEqual([false, false]);
+    expect(statSync(clap).mtimeMs).toBe(madeAt);
+    expect(readFileSync(join(folder, 'dist/A_B_/Resources/graph.json'), 'utf8')).not.toBe(graph);
+
+    expect(build('--format', 'clap,au')).toMatchObject({ status: 1, problems: [{ code: 'E_PLATFORM' }] });
+  }, 180_000);
+
+  test.if(process.platform === 'win32')('dev opens the development host on Windows', async () => {
+    const folder = makeProject({
+      'plugin.config.ts': config(`gain({ id: 'out', db: 'level' })`).replace(
+        `version: '1.0.0'`,
+        `version: '1.0.0', ui: { width: 640, height: 400 }`,
+      ),
+    });
+    mkdirSync(join(folder, 'src'));
+    writeFileSync(join(folder, 'src/main.tsx'), `document.title = 'Test';\n`);
+    const engine = linkEngine();
+    copyFileSync(join(coreFolder, 'build/release/react2ap_devhost.exe'), join(engine, 'bin/react2ap_devhost.exe'));
+    const env = { ...process.env, REACT2AP_ENGINE: engine };
+    const server = spawn(runtime, [command, 'dev', '--json'], { cwd: folder, env, stdio: ['ignore', 'pipe', 'ignore'] });
+    const ended = new Promise<number | null>((resolve) => server.on('exit', resolve));
+    const nextResult = readResults(server.stdout);
+    try {
+      expect(await nextResult()).toMatchObject({ ok: true });
+      writeFileSync(join(folder, 'plugin.config.ts'), readFileSync(join(folder, 'plugin.config.ts'), 'utf8').replace('max: 12', 'max: 6'));
+      expect(await nextResult()).toMatchObject({ ok: true });
+      // Asks the window to close, which works once there is one.
+      const close = () => spawnSync('taskkill', ['/IM', 'react2ap_devhost.exe']).status === 0;
+      for (const end = performance.now() + 20_000; !close(); await Bun.sleep(200))
+        if (performance.now() > end) throw new Error('The host has no window');
+      expect(await ended).toBe(0);
+    } finally {
+      server.kill();
+      spawnSync('taskkill', ['/F', '/IM', 'react2ap_devhost.exe']);
+    }
+  }, 60_000);
 
   test('text output and exit codes', () => {
     const folder = makeProject({ 'plugin.config.ts': config(`gain({ db: 100 })`) });

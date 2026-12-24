@@ -5,7 +5,7 @@ import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildPlugin, type BuildResult } from './build.ts';
-import { bundleFormats, type BundleFormat } from './bundle.ts';
+import { availableFormats, bundleFormats, type BundleFormat } from './bundle.ts';
 import { check, graphName, typesName, type CheckResult } from './check.ts';
 import { startDev, type DevResult } from './dev.ts';
 import { describeInfo, readInfo } from './info.ts';
@@ -33,7 +33,8 @@ commands:
     --port <n>     the port of the server, by default the first free one from 5173 on
   build            test the plugin, make the bundles that hosts load and check them with clap-validator,
                    pluginval and auval, as far as these are installed
-    --format <list>  which ones, such as clap,vst3. All of ${Object.keys(bundleFormats).join(', ')} by default
+    --format <list>  which ones, such as clap,vst3. By default all that the system can make: clap and vst3, and on
+                   macOS also au and auv3
     --skip-tests   do not test it first
     --out <dir>    the folder for the bundles, dist by default
   check            make ${graphName} and ${typesName} from plugin.config.ts and check them
@@ -137,7 +138,7 @@ async function run(args: string[]): Promise<number> {
   const wrong = Object.keys(values).find((name) => ![...allowed, 'json', 'help'].includes(name));
   if (wrong) return failUsage(`${command} has no option --${wrong}`);
   const { 'dry-run': dryRun = false, update = false, filter, jobs, mock = false, port } = values;
-  const formats = [...new Set(values.format?.split(',') ?? Object.keys(bundleFormats))];
+  const formats = [...new Set(values.format?.split(',') ?? availableFormats)];
   const unknown = formats.find((name) => !Object.hasOwn(bundleFormats, name));
   if (unknown !== undefined)
     return failUsage(`--format does not know '${unknown}'. There are ${Object.keys(bundleFormats).join(', ')}`);

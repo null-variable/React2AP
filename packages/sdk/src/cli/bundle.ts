@@ -1,7 +1,8 @@
-// The macOS bundles of the engine. plutil and codesign are part of macOS, not of Xcode.
+// Makes plugins from the prebuilt ones of the engine. plutil and codesign are part of macOS, not of Xcode.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { hashPath } from './cache.ts';
 import type { Graph, PluginInfo, Problem } from './graph/graph.ts';
 import { checkPresets, presetFolder } from './presets.ts';
 
@@ -28,11 +29,21 @@ const audioUnitTags: Record<PluginInfo['kind'], string> = {
   midi: 'MIDI',
 };
 
-/** What is wrong with this system. Empty when bundles can be made on it. */
-export const checkPlatform = (): Problem[] =>
-  process.platform === 'darwin'
-    ? []
-    : [{ code: 'E_PLATFORM', path: '', message: `Bundles can only be made on macOS for now, not on ${process.platform}` }];
+const platformFormats: Partial<Record<NodeJS.Platform, BundleFormat[]>> = {
+  darwin: ['clap', 'vst3', 'au', 'auv3'],
+  win32: ['clap', 'vst3'],
+};
+
+/** The formats that can be made on this system. */
+export const availableFormats = platformFormats[process.platform] ?? [];
+
+/** Why this system cannot make `formats`. Empty when it can. */
+export function checkPlatform(formats: BundleFormat[]): Problem[] {
+  const fail = (message: string) => [{ code: 'E_PLATFORM', path: '', message }];
+  if (availableFormats.length === 0) return fail(`Plugins can only be made on macOS and Windows, not on ${process.platform}`);
+  const missing = formats.filter((format) => !availableFormats.includes(format));
+  return missing.length === 0 ? [] : fail(`${missing.join(' and ')} can only be made on macOS`);
+}
 
 export interface BundleContents {
   problems: Problem[];
@@ -59,9 +70,23 @@ export function findContents(root: string, graph: Graph): BundleContents {
   };
 }
 
-/** Names may have characters that files cannot have. */
-export const bundleName = (plugin: PluginInfo, format: BundleFormat): string =>
-  plugin.name.replace(/[\p{Cc}/\\:*?"<>|]/gu, '_').replace(/^\./, '_') + bundleFormats[format].extension;
+export interface BundlePlace {
+  /** What a host loads. */
+  file: string;
+  /** Everything that belongs to it: the same path, or the folder around a plugin that is a single file. */
+  whole: string;
+}
+
+/** Where the bundle of a plugin is in `folder`. */
+export function placeBundle(folder: string, plugin: PluginInfo, format: BundleFormat): BundlePlace {
+  // Names may have characters that files cannot have.
+  const name = plugin.name.replace(/[\p{Cc}/\\:*?"<>|]/gu, '_').replace(/^\./, '_');
+  const fileName = name + bundleFormats[format].extension;
+  if (process.platform !== 'win32' || format !== 'clap') return { file: join(folder, fileName), whole: join(folder, fileName) };
+  // The engine looks for the folder Resources next to the file. Windows drops dots and spaces at the end of a name.
+  const whole = join(folder, name.replace(/[. ]+$/, '_'));
+  return { file: join(whole, fileName), whole };
+}
 
 export interface ResourceParts {
   root: string;
@@ -89,8 +114,50 @@ export function writeResources(resources: string, { root, graph, files, addScree
   }
 }
 
-/** Makes the bundle `file` anew. */
-export function makeBundle(file: string, { format, source, ...parts }: BundleParts): void {
+/** Tries again for a while, because Windows refuses to change what another program has open for a moment. */
+export function retry(action: () => void): void {
+  for (let left = 20; ; --left) {
+    try {
+      return action();
+    } catch (error) {
+      if (left === 0 || !['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+
+/** Makes a bundle anew. */
+export function makeBundle(place: BundlePlace, parts: BundleParts): void {
+  if (process.platform === 'win32') makeWindowsBundle(place, parts);
+  else makeMacBundle(place.file, parts);
+}
+
+function makeWindowsBundle({ file, whole }: BundlePlace, { format, source, ...parts }: BundleParts): void {
+  const isFile = format === 'clap';
+  const inner = 'Contents/x86_64-win';
+  // Hosts look for a file with the name of the bundle.
+  const program = isFile ? file : join(file, inner, basename(file));
+  const sourceProgram = isFile ? source : join(source, inner, bundleFormats[format].source);
+  const resources = isFile ? join(whole, 'Resources') : join(file, 'Contents/Resources');
+  const remove = (path: string) => {
+    try {
+      retry(() => rmSync(path, { recursive: true, force: true }));
+    } catch (error) {
+      throw new Error(`Cannot replace ${path}. A program may be using it: ${(error as Error).message}`);
+    }
+  };
+  // A program that a host has loaded cannot be removed. It stays when it is right, so that the rest can change.
+  if (hashPath(program) === hashPath(sourceProgram)) {
+    remove(resources);
+  } else {
+    remove(whole);
+    mkdirSync(dirname(program), { recursive: true });
+    cpSync(sourceProgram, program);
+  }
+  writeResources(resources, parts);
+}
+
+function makeMacBundle(file: string, { format, source, ...parts }: BundleParts): void {
   // Removed instead of written over, because a host may have the old one loaded.
   rmSync(file, { recursive: true, force: true });
   cpSync(source, file, { recursive: true });

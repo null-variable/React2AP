@@ -1,0 +1,18 @@
+{
+  "name": "@react2ap/engine-win32-x64",
+  "version": "0.1.0",
+  "description": "The audio engine of React2AP for Windows",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/null-variable/React2AP.git",
+    "directory": "packages/engine-win32-x64"
+  },
+  "type": "module",
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "files": ["bin", "plugins", "contracts", "NOTICE", "LICENSE"],
+  "scripts": {
+    "prepack": "node ../fill-engine.js"
+  }
+}

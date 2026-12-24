@@ -36,14 +36,17 @@ export function findEngine(): Engine {
 
 /** The program that renders a graph without a window or an audio device. */
 export function findRunner({ folder }: Engine): string {
-  const file = join(folder, 'bin', process.platform === 'win32' ? 'react2ap_runner.exe' : 'react2ap_runner');
+  const file = findProgram(folder, 'react2ap_runner');
   if (!existsSync(file)) throw new Error(`The engine has no runner: ${file}`);
   return file;
 }
 
+const findProgram = (folder: string, name: string) =>
+  join(folder, 'bin', process.platform === 'win32' ? `${name}.exe` : name);
+
 /** The program that shows a plugin in a window and plays it. */
 export function findHost({ folder }: Engine): string {
-  const file = join(folder, 'bin/react2ap_devhost');
+  const file = findProgram(folder, 'react2ap_devhost');
   if (!existsSync(file)) throw new Error(`The engine has no development host: ${file}`);
   return file;
 }
