@@ -9,7 +9,8 @@ import { availableFormats, bundleFormats, type BundleFormat } from './bundle.ts'
 import { check, graphName, typesName, type CheckResult } from './check.ts';
 import { startDev, type DevResult } from './dev.ts';
 import { describeInfo, readInfo } from './info.ts';
-import { lockName, type LocatedProblem } from './project.ts';
+import type { LocatedProblem } from './config.ts';
+import { lockName } from './project.ts';
 import { runTests, type TestResult } from './test.ts';
 import { upgradeBlocks, type UpgradeResult } from './upgrade.ts';
 

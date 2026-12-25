@@ -2,7 +2,7 @@
 
 The `processor` of a plugin says which blocks the sound passes through. It is a description: no JavaScript runs while
 the plugin plays. All functions here come from `@react2ap/sdk/dsp`. The blocks themselves are listed in
-[Blocks](blocks.md).
+[Blocks](blocks.md), and [Your own blocks](own-blocks.md) tells how to add some in C++.
 
 ```ts
 import { chain, compressor, filter, gain } from '@react2ap/sdk/dsp';

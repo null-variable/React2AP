@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import type { Graph } from './graph/graph.ts';
-import type { LocatedProblem } from './project.ts';
+import type { LocatedProblem } from './config.ts';
 
 export const presetFolder = 'resources/presets';
 const suffix = '.r2preset';

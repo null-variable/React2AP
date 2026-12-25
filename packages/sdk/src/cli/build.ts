@@ -44,7 +44,7 @@ export async function buildPlugin(root: string, sdkVersion: string, options: Bui
   const engine = findEngine();
   const sources = options.formats.map((format) => ({ format, source: findBundle(engine, bundleFormats[format].source) }));
 
-  const { problems, warnings, files } = findContents(root, graph);
+  const { problems, warnings, files } = findContents(root, graph, made.library);
   let result: Omit<BuildResult, 'bundles'> = { problems, warnings: [...made.result.warnings, ...warnings] };
   if (problems.length > 0) return { ...result, bundles: [] };
 

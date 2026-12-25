@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { findProgram, runTool, signBundle, type BundleFormat, type BundlePlace } from './bundle.ts';
+import { findLibrary, findProgram, runTool, signBundle, type BundleFormat, type BundlePlace } from './bundle.ts';
 import type { Problem } from './graph/graph.ts';
 
 const workFolder = '.react2ap/sign';
@@ -64,8 +64,11 @@ function signForMac(root: string, bundles: SignedBundle[], identity: string, pro
 
 function signForWindows(root: string, bundles: SignedBundle[], command: string): void {
   inWorkFolder(root, (folder) => {
-    for (const { format, place } of bundles) {
-      const program = findProgram(place.file, format);
+    const programs = bundles.flatMap(({ format, place }) => {
+      const library = findLibrary(place.file, format);
+      return [findProgram(place.file, format), ...(library === undefined ? [] : [library])];
+    });
+    for (const program of programs) {
       // A copy with a plain name, because the shell reads some characters of a plugin's name in its own way.
       const name = extname(program) === '.exe' ? 'plugin.exe' : 'plugin.dll';
       const copy = join(folder, name);

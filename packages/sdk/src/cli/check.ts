@@ -4,7 +4,8 @@ import { serializeGraph } from './graph/check.ts';
 import { compile } from './graph/compile.ts';
 import type { Lock } from './graph/lock.ts';
 import { makeTypes } from './graph/types.ts';
-import { locateProblems, readProject, type LocatedProblem } from './project.ts';
+import type { LocatedProblem } from './config.ts';
+import { locateProblems, readProject } from './project.ts';
 
 export const graphName = '.react2ap/graph.json';
 export const typesName = '.react2ap/types.d.ts';
@@ -22,6 +23,8 @@ export interface MadeGraph {
   lock?: Lock;
   /** The module that the screen starts with, from the project's folder. */
   entry?: string;
+  /** The library with the project's own blocks. */
+  library?: string;
   /** The files that the declaration is made from. Missing when it cannot be run. */
   files?: string[];
 }
@@ -31,7 +34,7 @@ export async function makeGraph(root: string, sdkVersion: string): Promise<MadeG
   const read = await readProject(root);
   if ('problems' in read) return { result: { problems: read.problems, warnings: [] } };
 
-  const { declaration, catalog, lock, files } = read.project;
+  const { declaration, catalog, own, lock, files } = read.project;
   const compiled = compile(declaration, catalog, sdkVersion, lock);
   const result = { problems: locateProblems(compiled, read.project), warnings: compiled.warnings };
   if (result.problems.length > 0) return { result, files };
@@ -39,9 +42,9 @@ export async function makeGraph(root: string, sdkVersion: string): Promise<MadeG
   const graph = serializeGraph(compiled.graph);
   mkdirSync(join(root, '.react2ap'), { recursive: true });
   writeFileSync(join(root, graphName), graph);
-  writeFileSync(join(root, typesName), makeTypes(compiled.graph));
+  writeFileSync(join(root, typesName), makeTypes(compiled.graph, own?.blocks));
   const entry = (declaration.ui?.entry ?? 'src/main.tsx').replace(/^\.?\//, '');
-  return { result, graph, lock: compiled.lock, entry, files };
+  return { result, graph, lock: compiled.lock, entry, files, ...(own && { library: own.library }) };
 }
 
 export const check = async (root: string, sdkVersion: string): Promise<CheckResult> =>

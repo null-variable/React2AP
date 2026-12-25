@@ -20,6 +20,7 @@ import { hashPath, hashValue } from './cache.ts';
 import { makeGraph, type CheckResult, type MadeGraph } from './check.ts';
 import { addScreenProgram, findBundle, findEngine, findHost } from './engine.ts';
 import type { Graph, Problem } from './graph/graph.ts';
+import { blocksFolder } from './own-blocks.ts';
 import { lockName } from './project.ts';
 import { makeScreenConfig } from './screen.ts';
 
@@ -169,7 +170,7 @@ function addBundle(root: string, target: 'host' | BundleFormat, made: MadeGraph)
   if (made.graph === undefined) return made;
   const text = made.graph;
   const graph = JSON.parse(text) as Graph;
-  const { problems, warnings, files } = findContents(root, graph);
+  const { problems, warnings, files } = findContents(root, graph, made.library);
   const result = { problems, warnings: [...made.result.warnings, ...warnings] };
   // Without `files`, as a new file may solve the problem too.
   if (problems.length > 0) return { result };
@@ -229,6 +230,7 @@ function followDeclaration(
     configureServer(server) {
       const { hot, moduleGraph } = server.environments.client;
       const lockFile = normalizePath(join(server.config.root, lockName));
+      const ownBlocks = `${normalizePath(join(server.config.root, blocksFolder))}/`;
 
       const update = async () => {
         const made = await make();
@@ -263,7 +265,7 @@ function followDeclaration(
         if (event === 'addDir' || event === 'unlinkDir') return;
         const changed = normalizePath(file);
         // It is not known what a declaration that does not run is made from, so any file may repair it.
-        if (files && changed !== lockFile && !files.includes(changed)) return;
+        if (files && changed !== lockFile && !changed.startsWith(ownBlocks) && !files.includes(changed)) return;
         // The watcher drops changes of a file for 50 ms after it has told of one, so the files are read after that.
         clearTimeout(timer);
         timer = setTimeout(() => {

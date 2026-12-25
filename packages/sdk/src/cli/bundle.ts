@@ -1,9 +1,10 @@
 // Makes plugins from the prebuilt ones of the engine. plutil and codesign are part of macOS, not of Xcode.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { hashPath } from './cache.ts';
 import type { Graph, PluginInfo, Problem } from './graph/graph.ts';
+import { libraryName } from './own-blocks.ts';
 import { checkPresets, presetFolder } from './presets.ts';
 
 export type BundleFormat = 'clap' | 'vst3' | 'au' | 'auv3' | 'standalone';
@@ -59,12 +60,12 @@ export function checkPlatform(formats: BundleFormat[]): Problem[] {
 export interface BundleContents {
   problems: Problem[];
   warnings: string[];
-  /** The resources and presets: `from` in the project, `to` in the resources of a bundle. */
+  /** The resources, the presets and the library with own blocks: `from` in the project, `to` in the resources of a bundle. */
   files: { from: string; to: string }[];
 }
 
 /** Finds the files that a graph needs. Those that are missing are in `files` too. */
-export function findContents(root: string, graph: Graph): BundleContents {
+export function findContents(root: string, graph: Graph, library: string | undefined): BundleContents {
   const presets = checkPresets(root, graph);
   const missing = graph.graph.resources.flatMap(({ default: file }, index) =>
     file === null || existsSync(join(root, file))
@@ -77,6 +78,7 @@ export function findContents(root: string, graph: Graph): BundleContents {
     files: [
       ...graph.graph.resources.flatMap(({ default: file }) => (file === null ? [] : [{ from: file, to: file }])),
       ...presets.names.map((name) => ({ from: `${presetFolder}/${name}`, to: `presets/${name}` })),
+      ...(library === undefined ? [] : [{ from: relative(root, library), to: libraryName }]),
     ],
   };
 }
@@ -154,12 +156,24 @@ export function findProgram(file: string, format: BundleFormat): string {
   return join(file, folder, `${basename(file, bundleFormats[format].extension)}.so`);
 }
 
+/** The folder that the engine reads in a bundle. */
+function findResources(file: string, format: BundleFormat): string {
+  if (process.platform === 'darwin') return join(file, bundleFormats[format].plugin, 'Contents/Resources');
+  return isSingleFile(format) ? join(dirname(file), 'Resources') : join(file, 'Contents/Resources');
+}
+
+/** The library with own blocks in a bundle. Undefined when the plugin has none. */
+export function findLibrary(file: string, format: BundleFormat): string | undefined {
+  const library = join(findResources(file, format), libraryName);
+  return existsSync(library) ? library : undefined;
+}
+
 /** For Windows and Linux, whose bundles have no description or signature of their own. */
 function makePlainBundle(place: BundlePlace, { format, source, ...parts }: BundleParts): void {
   const { file, whole } = place;
   const program = findProgram(file, format);
   const sourceProgram = findProgram(source, format);
-  const resources = isSingleFile(format) ? join(whole, 'Resources') : join(file, 'Contents/Resources');
+  const resources = findResources(file, format);
   const remove = (path: string) => {
     try {
       retry(() => rmSync(path, { recursive: true, force: true }));
@@ -182,7 +196,7 @@ function makeMacBundle(file: string, { format, source, ...parts }: BundleParts):
   // Removed instead of written over, because a host may have the old one loaded.
   rmSync(file, { recursive: true, force: true });
   cpSync(source, file, { recursive: true });
-  writeResources(join(file, bundleFormats[format].plugin, 'Contents/Resources'), parts);
+  writeResources(findResources(file, format), parts);
   describeBundle(file, format, (JSON.parse(parts.graph) as Graph).plugin);
   // That of the engine no longer fits.
   signBundle(file, format, '-');
@@ -234,6 +248,8 @@ export function signBundle(bundle: string, format: BundleFormat, identity: strin
     // Without its entitlements, the system does not register an extension.
     runTool('codesign', ['--sign', identity, '--force', '--preserve-metadata=entitlements', ...options, folder]);
   // From the inside out, because the outer signature covers the inner one.
+  const library = findLibrary(bundle, format);
+  if (library !== undefined) sign(library);
   if (format === 'auv3') sign(join(bundle, bundleFormats.auv3.plugin));
   sign(bundle);
 }

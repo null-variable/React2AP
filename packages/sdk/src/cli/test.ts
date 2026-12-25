@@ -3,10 +3,9 @@ import { dirname, join, resolve, sep } from 'node:path';
 import type { AudioTest } from '../test/index.ts';
 import { runBasicChecks, type CheckOutcome } from './basic-checks.ts';
 import { check, graphName, type CheckResult } from './check.ts';
-import { ConfigError, runFile } from './config.ts';
+import { ConfigError, runFile, type LocatedProblem } from './config.ts';
 import { findEngine, findRunner } from './engine.ts';
 import type { Graph, Problem } from './graph/graph.ts';
-import type { LocatedProblem } from './project.ts';
 import { makeRender, type Render } from './render.ts';
 import { compare, readWav, writeWav, type Sound } from './wav.ts';
 

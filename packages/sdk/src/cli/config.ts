@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { loadConfigFromFile, normalizePath } from 'vite';
 import type { PluginDeclaration } from '../core/index.ts';
 import { originHook } from '../core/origin.ts';
+import type { Problem } from './graph/graph.ts';
 
 export const configName = 'plugin.config.ts';
 
@@ -14,6 +15,9 @@ export interface Origin {
   file: string;
   line?: number;
 }
+
+/** A problem with the line it comes from, when that is known. */
+export type LocatedProblem = Problem & Partial<Origin>;
 
 export interface LoadedConfig {
   declaration: PluginDeclaration;

@@ -562,8 +562,10 @@ class Compiler {
     }
     const count = (this.counts.get(type) ?? 0) + 1;
     this.counts.set(type, count);
-    this.numberedIds.add(`${type}_${count}`);
-    return `${type}_${count}`;
+    // The project's own blocks may have names that ids cannot start with.
+    const made = `${/^(input|output)/.test(type) ? 'own_' : ''}${type}_${count}`;
+    this.numberedIds.add(made);
+    return made;
   }
 
   // New nodes get the newest version. The others keep theirs, so that the plugin keeps its sound.

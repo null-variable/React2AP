@@ -1,6 +1,6 @@
 # React2AP
 
-Build audio plugins from TypeScript declarations and web screens. You declare the sound as a chain of ready-made blocks, draw the screen with React, and get VST3, CLAP and Audio Unit plugins. No C++ compiler is needed.
+Build audio plugins from TypeScript declarations and web screens. You declare the sound as a chain of ready-made blocks, draw the screen with React, and get VST3, CLAP and Audio Unit plugins. No C++ compiler is needed, unless you write [your own blocks](docs/own-blocks.md).
 
 ```ts
 import { definePlugin } from '@react2ap/sdk';
@@ -54,6 +54,7 @@ With bun it is `bun create react2ap my-plugin`. The templates are `effect`, `ins
 | [Plugin](docs/plugin.md) | the declaration: parameters, buses, resources, presets and new versions |
 | [Sound](docs/sound.md) | connecting blocks, instruments and modulation |
 | [Blocks](docs/blocks.md) | all blocks and their settings |
+| [Your own blocks](docs/own-blocks.md) | blocks written in C++, for sounds that the others cannot make |
 | [Screen](docs/screen.md) | React hooks and the functions behind them |
 | [Testing](docs/testing.md) | tests of the sound and the screen |
 | [Commands](docs/commands.md) | the `react2ap` command, signing and installers |

@@ -3,7 +3,7 @@ export type StreamKind = 'spectrum' | 'meter' | 'waveform' | 'correlation' | 'mo
 
 /**
  * The ids of the plugin. Empty here: the build tool writes `.react2ap/types.d.ts`, which adds `parameters`,
- * `streams` and `resources`. Without that file, ids are any string.
+ * `streams`, `resources` and `blocks`. Without that file, ids are any string.
  */
 export interface Register {}
 
@@ -12,6 +12,14 @@ type Registered<Name extends string, Fallback> = Register extends Record<Name, i
 type Parameters = Registered<'parameters', Record<string, { type: string; value: number | boolean | string }>>;
 type Streams = Registered<'streams', Record<string, any>>;
 type Resources = Registered<'resources', Record<string, string>>;
+
+type Blocks = Registered<'blocks', Record<string, Record<string, { value: any; accepts: string }>>>;
+
+/** The names of the project's own blocks. */
+export type OwnBlockName = keyof Blocks & string;
+
+/** The settings of one of the project's own blocks, with what they take. */
+export type OwnBlockSettings<K extends OwnBlockName> = Blocks[K];
 
 export type ParamId = keyof Parameters & string;
 

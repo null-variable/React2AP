@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: null-variable/React2AP-core
-          ref: 3c37d50a47e3c596d2e7f6133ef4600187e97850
+          ref: 67e8c99f5981c49d00c1cbe0e8148abb2900d046
           path: React2AP-core
       - name: Build the engine
         working-directory: React2AP-core
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: null-variable/React2AP-core
-          ref: 3c37d50a47e3c596d2e7f6133ef4600187e97850
+          ref: 67e8c99f5981c49d00c1cbe0e8148abb2900d046
           path: React2AP-core
       - name: Build the engine
         working-directory: React2AP-core

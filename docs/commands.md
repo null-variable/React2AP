@@ -18,7 +18,8 @@ plugin, 2 for wrong usage and 3 for an internal error.
 ## `dev`
 
 Without options, the plugin runs in a window of its own with the real engine. Changes to the screen show at once. A
-change to `plugin.config.ts` also changes the sound, without a compiler.
+change to `plugin.config.ts` also changes the sound, without a compiler. [Your own blocks](own-blocks.md) are compiled
+again when their files change.
 
 | Option | What it does |
 | --- | --- |
