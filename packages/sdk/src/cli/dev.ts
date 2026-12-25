@@ -261,6 +261,8 @@ function followDeclaration(
       let last = Promise.resolve();
       let timer: NodeJS.Timeout | undefined;
       if (files) server.watcher.add(files);
+      // Vite watches the whole project, but may miss changes right after the start.
+      server.watcher.add(join(server.config.root, blocksFolder));
       server.watcher.on('all', (event, file) => {
         if (event === 'addDir' || event === 'unlinkDir') return;
         const changed = normalizePath(file);
