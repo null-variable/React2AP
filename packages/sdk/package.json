@@ -1,6 +1,6 @@
 {
   "name": "@react2ap/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Build audio plugins from TypeScript declarations and web screens",
   "license": "Apache-2.0",
   "repository": {
@@ -61,9 +61,9 @@
     "vite": "^8.4.5"
   },
   "optionalDependencies": {
-    "@react2ap/engine-darwin": "0.1.0",
-    "@react2ap/engine-linux-x64": "0.1.0",
-    "@react2ap/engine-win32-x64": "0.1.0"
+    "@react2ap/engine-darwin": "0.2.0",
+    "@react2ap/engine-linux-x64": "0.2.0",
+    "@react2ap/engine-win32-x64": "0.2.0"
   },
   "peerDependencies": {
     "react": ">=18"

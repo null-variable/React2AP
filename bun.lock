@@ -21,7 +21,7 @@
       "name": "poly-synth",
       "version": "1.0.0",
       "dependencies": {
-        "@react2ap/sdk": "^0.1.0",
+        "@react2ap/sdk": "^0.2.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
       },
@@ -35,7 +35,7 @@
       "name": "shimmer-delay",
       "version": "1.0.0",
       "dependencies": {
-        "@react2ap/sdk": "^0.1.0",
+        "@react2ap/sdk": "^0.2.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
       },
@@ -47,26 +47,26 @@
     },
     "packages/create-react2ap": {
       "name": "create-react2ap",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "bin": {
         "create-react2ap": "dist/main.js",
       },
     },
     "packages/engine-darwin": {
       "name": "@react2ap/engine-darwin",
-      "version": "0.1.0",
+      "version": "0.2.0",
     },
     "packages/engine-linux-x64": {
       "name": "@react2ap/engine-linux-x64",
-      "version": "0.1.0",
+      "version": "0.2.0",
     },
     "packages/engine-win32-x64": {
       "name": "@react2ap/engine-win32-x64",
-      "version": "0.1.0",
+      "version": "0.2.0",
     },
     "packages/sdk": {
       "name": "@react2ap/sdk",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "bin": {
         "react2ap": "dist/cli/main.js",
       },
@@ -75,9 +75,9 @@
         "vite": "^8.4.5",
       },
       "optionalDependencies": {
-        "@react2ap/engine-darwin": "0.1.0",
-        "@react2ap/engine-linux-x64": "0.1.0",
-        "@react2ap/engine-win32-x64": "0.1.0",
+        "@react2ap/engine-darwin": "0.2.0",
+        "@react2ap/engine-linux-x64": "0.2.0",
+        "@react2ap/engine-win32-x64": "0.2.0",
       },
       "peerDependencies": {
         "react": ">=18",

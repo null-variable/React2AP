@@ -16,7 +16,7 @@ import {
   type Topic,
 } from './messages.ts';
 
-export const sdkVersion = '0.1.0';
+export const sdkVersion = '0.2.0';
 export const protocolVersion = '1.0';
 
 const maxMessageBytes = 1024 * 1024;
